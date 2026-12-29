@@ -95,11 +95,11 @@ ALIASES = {"silty_sand": "sandy_soil", "rock": "weathered", "volcanic": "andesit
 
 
 def label(key):
-    """選択肢の表示名（分類：名称 文字記号（自作））"""
+    """選択肢の表示名（分類：名称 文字記号（オリジナル））"""
     sym = SYMBOLS.get(key, "")
     src = SOURCE.get(key, "")
     return "%s：%s%s%s" % (PATTERN_GROUP.get(key, ""), PATTERN_NAMES.get(key, key), (" " + sym) if sym else "",
-                          "（自作）" if src == "自作" else "")
+                          "（オリジナル）" if src == "自作" else "")
 
 
 LABELS = [label(k) for k, _, _ in PATTERNS]
@@ -107,7 +107,7 @@ LABELS = [label(k) for k, _, _ in PATTERNS]
 
 def resolve(key_or_name):
     """キー・表示名・名称（旧版の名称も可）→ キー。見つからなければ None"""
-    s = str(key_or_name or "")
+    s = str(key_or_name or "").replace("（自作）", "（オリジナル）")      # v0.1.45 で表示名を変えた
     if s in PATTERN_NAMES:
         return s
     for k, _, _ in PATTERNS:

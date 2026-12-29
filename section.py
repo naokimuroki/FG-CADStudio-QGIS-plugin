@@ -78,8 +78,8 @@ class SectionManager(object):
         self.plugin = plugin
         self.sections = {}
         self.stores = {}
-        self.imp_stores = {}     # 断面ID → [取り込みデータの入れ物（CadStore）]
-        self.retired = []        # 使い終わった入れ物（キャンバスが参照している間に消さないよう、しばらく持っておく）
+        self.imp_stores = {}     # 断面ID → [取込データ（CadStore）]
+        self.retired = []        # 使い終わったデータ単位（キャンバスが参照している間に消さないよう、しばらく持っておく）
         self.layer = None
 
     @property
@@ -139,7 +139,7 @@ class SectionManager(object):
         return self.sections
 
     # ---------------------------------------------------- 断面図のファイル（名前で分かるように）
-    # 〇〇_sections フォルダに、断面図の作図データ「断面名.gpkg」と、取り込みデータ「断面名_取り込み名.gpkg」を置く。
+    # 〇〇_sections フォルダに、断面図の作図データ「断面名.gpkg」と、取込データ「断面名_取り込み名.gpkg」を置く。
     # どの断面図のどのファイルかは sections.json に記録する（以前の版の ID の名前のファイルは、名前の付いたファイルに直す）
     def folder(self):
         return os.path.dirname(self.plugin.sub_gpkg("sections", "x"))
@@ -251,8 +251,8 @@ class SectionManager(object):
                                           prefix="sec_%s" % sd.id)
         return self.stores[sd.id]
 
-    # ---------------------------------------------------- 取り込みデータの入れ物（断面図ごと）
-    # 断面図に取り込んだCAD・外部データは、断面図の作図データとは別のファイル（入れ物）に入れる。
+    # ---------------------------------------------------- 取込データ（断面図ごと）
+    # 断面図に取り込んだCAD・外部データは、断面図の作図データとは別のファイル（データ単位）に入れる。
     # 位置合わせなどが済んで納得したら「作図データへ移す」で断面図の作図データに移す。
     def _imp_store(self, sd, iid, title, fname):
         st = CadStore(os.path.join(self.folder(), fname), space="secimp_" + iid,
@@ -263,7 +263,7 @@ class SectionManager(object):
         return st
 
     def imports(self, sd):
-        """この断面図の取り込みデータの入れ物（古い順）"""
+        """この断面図の取込データ（古い順）"""
         if sd is None:
             return []
         if sd.id not in self.imp_stores:
@@ -275,7 +275,7 @@ class SectionManager(object):
         return self.imp_stores[sd.id]
 
     def new_import(self, sd, title):
-        """取り込みデータの入れ物を新しく作る。ファイルは「断面名_取り込み名.gpkg」（同じ名前があれば (2) などを付ける）"""
+        """取込データを新しく作る。ファイルは「断面名_取り込み名.gpkg」（同じ名前があれば (2) などを付ける）"""
         have = {st.title for st in self.imports(sd)}
         t, k = title, 2
         while t in have:
@@ -295,7 +295,7 @@ class SectionManager(object):
         return getattr(st, "imp_id", None) or st.prefix.replace("secimp_", "")
 
     def remove_import(self, sd, st):
-        """入れ物をファイルごと削除"""
+        """データ単位をファイルごと削除"""
         iid = self._imp_id(st)
         self.retire(st)
         lst = self.imp_stores.get(sd.id, [])
@@ -311,7 +311,7 @@ class SectionManager(object):
                 pass
 
     def retire(self, st):
-        """入れ物のレイヤを使い終わる（プロジェクトに登録していないので、ここで持ち続けてから手放す）"""
+        """データ単位のレイヤを使い終わる（プロジェクトに登録していないので、ここで持ち続けてから手放す）"""
         if st is None:
             return
         ids = []
@@ -361,7 +361,7 @@ class SectionManager(object):
         out = [st.layers["text"], st.layers["point"], st.layers["line"]]
         for im in self.imports(sd):
             out += [im.layers["text"], im.layers["point"], im.layers["line"]]
-        # 面（色塗り・ハッチ着色）はいちばん下に描く
+        # 面（塗りつぶし・ハッチ着色）はいちばん下に描く
         for s_ in [st] + list(self.imports(sd)):
             if "fill" in s_.layers:
                 out.append(s_.layers["fill"])
@@ -542,7 +542,7 @@ class SectionManager(object):
             self.last_points = len(fids)
         else:
             self.last_points = 0
-        # 面（色塗り・ハッチ着色）→ 3D面：断面線に沿った細い短冊（下端の標高に置き、上端まで押し出す）の集まり。
+        # 面（塗りつぶし・ハッチ着色）→ 3D面：断面線に沿った細い短冊（下端の標高に置き、上端まで押し出す）の集まり。
         # 鉛直な面そのものは QGIS の標高断面図で描けないため、短冊にして、標高断面図でも 3D でも色付きの面に見せる
         self.last_faces = 0
         if (kinds is None or "fill" in kinds) and "poly3d" in plan_store.layers and "fill" in st.layers:
@@ -720,7 +720,7 @@ class SectionWindow(QMainWindow):
                                    status=self.statusBar().showMessage)
         ctx.sec_ve = self.sd.ve          # 距離・角度は鉛直表示倍率を外して扱う
         sd = self.sd
-        ctx.extra_stores = lambda: self.mgr.imports(sd)     # 取り込みデータも選択・編集の対象
+        ctx.extra_stores = lambda: self.mgr.imports(sd)     # 取込データも選択・編集の対象
         ctx.section = sd
         return ctx
 
@@ -739,7 +739,7 @@ class SectionWindow(QMainWindow):
         m.addAction("平面図レイヤの線と断面線の交点を描写…").triggered.connect(lambda: self.import_data("cross"))
         m.addAction("平面図の3D線・点を断面線に投影…").triggered.connect(lambda: self.import_data("lines3d"))
         m.addSeparator()
-        m.addAction("CSV（座標点）を追加…").triggered.connect(lambda: self.import_data("csv"))
+        m.addAction("CSV を取り込む…").triggered.connect(lambda: self.import_data("csv"))
         m.addAction("CADファイルを追加…").triggered.connect(self.import_cad)
         m.addAction("CADファイルを位置合わせして追加…").triggered.connect(self.import_cad_georef)
         m.addSeparator()
@@ -916,7 +916,7 @@ class SectionWindow(QMainWindow):
         st = self.mgr.store(self.sd)
         lyrs = list(st.all_layers())
         for ist in self.mgr.imports(self.sd):
-            lyrs.extend(ist.all_layers())        # 取り込みデータも一緒に伸縮する
+            lyrs.extend(ist.all_layers())        # 取込データも一緒に伸縮する
         for lyr in lyrs:
             ch = {}
             for f in lyr.getFeatures():
@@ -932,6 +932,25 @@ class SectionWindow(QMainWindow):
 
     def import_data(self, kind):
         if not self._need():
+            return
+        if kind == "csv":
+            # 開いたまま断面図をクリックできるよう、閉じるまで待たない
+            from .section_csv import CsvSectionDialog
+            old = getattr(self, "_csv_dlg", None)
+            if old is not None:
+                try:
+                    old.close()
+                except RuntimeError:
+                    pass
+            dlg = CsvSectionDialog(self.plugin, self, self.sd)
+            self._csv_dlg = dlg
+
+            def _done(r, d=dlg):
+                if r:
+                    self.refresh_layers()
+                    self.statusBar().showMessage(getattr(d, "result_msg", ""), 15000)
+            dlg.finished.connect(_done)
+            dlg.show()
             return
         from .section_import import SectionImportDialog
         dlg = SectionImportDialog(self.plugin, self, self.sd, kind)
@@ -955,7 +974,7 @@ class SectionWindow(QMainWindow):
         return msg
 
     def refresh_layers(self):
-        """取り込みデータの入れ物が増減したら、キャンバスとCADレイヤ一覧を更新"""
+        """取込データが増減したら、キャンバスとCADレイヤ一覧を更新"""
         if self.sd is None:
             return
         self.canvas.setLayers(self.mgr.canvas_layers(self.sd))

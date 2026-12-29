@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-FG CAD Studio - CADレイヤ一覧（入れ物 → CADレイヤ の2階層）
+FG CAD Studio - CADレイヤ一覧（データ単位 → CADレイヤ の2階層）
 
-入れ物：作図データ（書き込み先）と、取り込みデータ（取り込んだ図面・外部データ。1回の取り込みごとに1つ）。
+データ単位：作図データ（書き込み先）と、取込データ（取り込んだ図面・外部データ。1回の取り込みごとに1つ）。
 CADレイヤ：属性 cad_layer。出力するときの CAD のレイヤになる。
-取り込みデータは、位置合わせなどが済んで納得したら「作図データへ移す」で作図データに移す。
+取込データは、位置合わせなどが済んで納得したら「作図データへ移す」で作図データに移す。
 """
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QColor, QFont
@@ -19,8 +19,8 @@ from qgis.gui import QgsColorButton
 from .core.cadmodel import SXF_LINETYPES, SXF_LINETYPE_JA
 from . import compat as CP
 
-ROLE_STORE = Qt.UserRole + 1     # 行の入れ物（CadStore）
-ROLE_NAME = Qt.UserRole + 2      # CADレイヤ名（入れ物の行は None）
+ROLE_STORE = Qt.UserRole + 1     # 行のデータ単位（CadStore）
+ROLE_NAME = Qt.UserRole + 2      # CADレイヤ名（データ単位の行は None）
 ROLE_DATA = Qt.UserRole + 3      # 色・線種の値
 
 
@@ -38,8 +38,8 @@ def is_own(ctx, st):
 
 def container_label(ctx, st):
     if is_own(ctx, st):
-        return "作図データ（書き込み先）" if ctx.space == "plan" else "断面図の作図データ（書き込み先）"
-    return "取り込み：%s" % st.title
+        return "作図データ" if ctx.space == "plan" else "断面図の作図データ"
+    return "取込：%s" % st.title
 
 
 def all_features(lyr, expr=None):
@@ -79,17 +79,14 @@ class StyleDialog(QDialog):
         i = self.lt.findData(lt or "continuous")
         self.lt.setCurrentIndex(max(0, i))
         f.addRow("線種", self.lt)
-        self.w = QDoubleSpinBox()
-        self.w.setRange(0.0, 10.0)
-        self.w.setDecimals(2)
-        self.w.setSingleStep(0.05)
-        self.w.setSuffix(" mm")
+        from .widthspin import WidthSpin
+        self.w = WidthSpin()                 # ▲▼で標準線幅に沿って動く
         self.w.setValue(float(width) if width not in (None, "") else 0.25)
         f.addRow("線幅", self.w)
         self.fills = fills or {}
         self.op = self.ang = self.sp = None
         if self.fills.get("solid"):
-            self.op_chk = QCheckBox("色塗りの不透明度も変える（%d 面）" % self.fills["solid"])
+            self.op_chk = QCheckBox("塗りつぶしの不透明度も変える（%d 面）" % self.fills["solid"])
             self.op = QDoubleSpinBox()
             self.op.setRange(0, 100)
             self.op.setDecimals(0)
@@ -141,7 +138,7 @@ class StyleDialog(QDialog):
 
 
 class MoveDialog(QDialog):
-    """取り込みデータ → 作図データへ移す"""
+    """取込データ → 作図データへ移す"""
 
     def __init__(self, parent, src, dest_label, clashes, n, hidden):
         super(MoveDialog, self).__init__(parent)
@@ -149,7 +146,7 @@ class MoveDialog(QDialog):
         from .theme import apply as _theme
         _theme(self)
         v = QVBoxLayout(self)
-        msg = QLabel("「%s」の %d 件を、%sへ移します。移したあと、この取り込みデータ（入れ物とファイル）は無くなります。\n"
+        msg = QLabel("「%s」の %d 件を、%sへ移します。移したあと、この取込データ（データ単位とファイル）は無くなります。\n"
                      "位置合わせなどが済んでから移してください。" % (src.title, n, dest_label))
         msg.setWordWrap(True)
         v.addWidget(msg)
@@ -173,17 +170,33 @@ class MoveDialog(QDialog):
 
 
 class _OrderTree(QTreeWidget):
-    """表示順の一覧：行をつまんで離して並べ替える（入れ子にはしない）"""
-    dropped = pyqtSignal()
+    """CADレイヤ一覧：行をつまんで離して並べ替える。
+    並べ替えの中身は CadLayerTable.move_item が決める（Qt に行を動かさせない＝入れ子やデータ単位の移動を起こさない）"""
+    moved = pyqtSignal(object, object, str)
 
     def dropEvent(self, ev):
-        super(_OrderTree, self).dropEvent(ev)
-        self.dropped.emit()
+        src = self.currentItem()
+        try:
+            pos = ev.position().toPoint()
+        except AttributeError:
+            pos = ev.pos()
+        tgt = self.itemAt(pos)
+        # 離した位置：行の上 1/4 なら上へ、下 1/4 なら下へ、真ん中なら重ねる（行の無い所ならいちばん下）
+        where = "end"
+        if tgt is not None:
+            r = self.visualItemRect(tgt)
+            dy = pos.y() - r.top()
+            q = max(2, r.height() // 4)
+            where = "above" if dy < q else ("below" if dy >= r.height() - q else "on")
+        ev.setDropAction(Qt.IgnoreAction)
+        ev.accept()
+        if src is not None:
+            self.moved.emit(src, tgt, where)
 
 
 class CadLayerTable(QWidget):
-    """入れ物（作図データ・取り込みデータ）ごとの CADレイヤ一覧。
-    作図データの行をクリック → そのCADレイヤに書き込む。取り込みデータの行は書き込み先にはならない"""
+    """データ単位（作図データ・取込データ）ごとの CADレイヤ一覧。
+    作図データの行をクリック → そのCADレイヤに書き込む。取込データの行は書き込み先にはならない"""
     COLS = ["表示", "CADレイヤ", "色", "線種", "線幅", "件数"]
 
     def __init__(self, draw):
@@ -191,26 +204,27 @@ class CadLayerTable(QWidget):
         self.draw = draw
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
-        # 並べ方：入れ物ごと（2階層）／表示順（1列。上ほど手前。つまんで離して並べ替え）
+        # 並べ方：データ単位ごと（2階層）／表示順（1列。上ほど優先。つまんで離して並べ替え）
         h = QHBoxLayout()
         h.addWidget(QLabel("並べ方"))
         self.view_grp = QButtonGroup(self)
-        self.v_cont = QRadioButton("入れ物ごと")
-        self.v_order = QRadioButton("表示順（上ほど手前）")
-        self.v_order.setToolTip("CADレイヤを、上ほど手前に描く順に並べます。行をつまんで離すと並べ替えられます。\n"
-                                "同じ入れ物のCADレイヤも、ほかの入れ物のCADレイヤをはさんで並べられます"
-                                "（書き込み先 → 取り込み → 書き込み など）。CAD出力もこの順になります。")
+        self.v_cont = QRadioButton("データ単位ごと")
+        self.v_order = QRadioButton("表示順（上ほど優先）")
+        self.v_order.setToolTip("CADレイヤを、上ほど優先に描く順に並べます。行をつまんで離すと並べ替えられます。\n"
+                                "同じデータ単位のCADレイヤも、ほかのデータ単位のCADレイヤをはさんで並べられます"
+                                "（作図データ → 取込データ → 作図データ など）。CAD出力もこの順になります。")
         for b in (self.v_cont, self.v_order):
             self.view_grp.addButton(b)
             h.addWidget(b)
         h.addStretch(1)
         from .ui_info import InfoButton
         self.info_btn = InfoButton(
-            "<b>書き込み先</b>：作図データの行をクリックすると、そのCADレイヤに書き込みます（色・線種・線幅もそのレイヤのもの）。<br>"
-            "<b>取り込みデータ</b>：位置合わせなどが済んだら「作図データへ移す」で作図データにします。<br>"
+            "<b>作図に使う CAD レイヤ</b>：作図データの行をクリックすると、そのCADレイヤで作図します（色・線種・線幅もそのレイヤのもの）。<br>"
+            "<b>取込データ</b>：位置合わせなどが済んだら「作図データへ移す」で作図データにします。<br>"
             "<b>表示</b>：チェックを外すと非表示（CAD出力にも含めません）。<br>"
-            "<b>表示順</b>：「表示順（上ほど手前）」にすると、行をつまんで離して並べ替えられます。"
-            "上ほど手前に描き、CAD出力もこの順になります。入れ物をまたいで並べられます。",
+            "<b>並べ替え</b>：行をつまんで離して並べ替えます。上ほど優先に描き、CAD出力もこの順になります。<br>"
+            "・データ単位ごと：CADレイヤは同じデータ単位の中で、データ単位の行はまとめて動かせます。<br>"
+            "・表示順（上ほど優先）：データ単位をまたいで、交互にも並べられます。",
             "CADレイヤ一覧の使い方", tooltip="CADレイヤ一覧の使い方")
         h.addWidget(self.info_btn)
         v.addLayout(h)
@@ -233,19 +247,19 @@ class CadLayerTable(QWidget):
         self.tree.itemClicked.connect(self._clicked)
         self.tree.currentItemChanged.connect(lambda *a: self._update_buttons())
         self.tree.itemDoubleClicked.connect(self._double)
-        self.tree.dropped.connect(self._dropped)
+        self.tree.moved.connect(self.move_item)
         v.addWidget(self.tree)
         g = QGridLayout()
         g.setSpacing(3)
         self.btn = {}
         specs = [("refresh", "更新", self.refresh, "一覧を読み直す"),
-                 ("select", "地物を選択", self.select_feats, "選んだCADレイヤ（または入れ物）の地物を選択"),
+                 ("select", "地物を選択", self.select_feats, "選んだCADレイヤ（またはデータ単位）の地物を選択"),
                  ("style", "スタイルを変える…", self.change_style,
                   "選んだCADレイヤの地物すべての色・線種・線幅を変える（ひとつ戻すで取り消せます）"),
-                 ("rename", "名前を変える…", self.rename, "CADレイヤ名（または取り込みデータの名前）を変える"),
+                 ("rename", "名前を変える…", self.rename, "CADレイヤ名（または取込データの名前）を変える"),
                  ("move", "作図データへ移す…", self.move_to_drawing,
-                  "位置合わせなどが済んだ取り込みデータを、作図データへ移す"),
-                 ("remove", "取り込みを削除…", self.remove_container, "取り込みデータを入れ物ごと削除")]
+                  "位置合わせなどが済んだ取込データを、作図データへ移す"),
+                 ("remove", "取込データを削除…", self.remove_container, "取込データをデータ単位ごと削除")]
         for i, (key, t, fn, tip_) in enumerate(specs):
             b = QPushButton(t)
             b.setObjectName("light")
@@ -256,7 +270,7 @@ class CadLayerTable(QWidget):
         v.addLayout(g)
         self._update_buttons()
 
-    # ------------------------------------------------ 入れ物
+    # ------------------------------------------------ データ単位
     def ctx(self):
         return self.draw.ctx or self.draw.ctx_getter()
 
@@ -329,7 +343,17 @@ class CadLayerTable(QWidget):
         self._setup_view()
         if self.order_mode:
             self._fill_order(ctx, lt_ja)
-        for st in ([] if self.order_mode else self.containers()):
+        from . import layer_order as LO
+        rk = {}
+        conts = [] if self.order_mode else self.containers()
+        if conts:
+            rk = LO.ranks(self.order_keys())
+            top_rank = {}
+            for k, r in rk.items():
+                pre = LO.split_key(k)[0]
+                top_rank[pre] = min(r, top_rank.get(pre, r))
+            conts = sorted(conts, key=lambda s_: (top_rank.get(s_.prefix, 10 ** 6), conts.index(s_)))
+        for st in conts:
             own = is_own(ctx, st)
             stats = self._stats(st, own)
             hid = self.hidden(st)
@@ -346,8 +370,10 @@ class CadLayerTable(QWidget):
             top.setToolTip(1, "保存先のファイル：%s" % st.gpkg)
             if not own:
                 top.setForeground(1, QColor("#4a7c65"))
-            for nm in sorted(stats):
-                self._leaf(QTreeWidgetItem(top), st, nm, stats[nm], hid, lt_ja)
+            for nm in sorted(stats, key=lambda n_: (rk.get(LO.okey(st, n_), 10 ** 6), n_)):
+                it = self._leaf(QTreeWidgetItem(top), st, nm, stats[nm], hid, lt_ja)
+                it.setFlags(it.flags() | Qt.ItemIsDragEnabled | Qt.ItemIsDropEnabled)
+            top.setFlags(top.flags() | Qt.ItemIsDragEnabled | Qt.ItemIsDropEnabled)
             if top.childCount() == 0:
                 top.setCheckState(0, Qt.Checked)
             top.setExpanded(True)
@@ -377,18 +403,80 @@ class CadLayerTable(QWidget):
 
     # ------------------------------------------------ 表示順
     def _setup_view(self):
+        # どちらの並べ方でも、行をつまんで離して並べ替えられる（中身は move_item）
         t = self.tree
+        t.setRootIsDecorated(not self.order_mode)
+        t.setDragEnabled(True)
+        t.setAcceptDrops(True)
+        t.setDropIndicatorShown(True)
+        t.setDragDropMode(QAbstractItemView.InternalMove)
+        t.invisibleRootItem().setFlags(Qt.ItemIsEnabled | Qt.ItemIsDropEnabled)
+
+    def move_item(self, src, tgt, where):
+        """行をつまんで離したとき → 表示順を変える。
+        where: "above"（tgt の上）・"below"（下）・"on"（上に重ねた）・"end"（いちばん下）
+        ・表示順：その位置へ
+        ・データ単位ごと：CADレイヤは同じデータ単位の中で（ほかのデータ単位との並びの位置はそのまま）、データ単位はまとめて"""
+        from . import layer_order as LO
+        keys = self.order_keys()
+        if not keys or src is None:
+            return
+        s_st, s_nm = src.data(0, ROLE_STORE), src.data(0, ROLE_NAME)
+        t_st = tgt.data(0, ROLE_STORE) if tgt is not None else None
+        t_nm = tgt.data(0, ROLE_NAME) if tgt is not None else None
+        if tgt is src:
+            return
         if self.order_mode:
-            t.setRootIsDecorated(False)
-            t.setDragEnabled(True)
-            t.setAcceptDrops(True)
-            t.setDropIndicatorShown(True)
-            t.setDragDropMode(QAbstractItemView.InternalMove)
-            t.invisibleRootItem().setFlags(Qt.ItemIsEnabled | Qt.ItemIsDropEnabled)
+            sk = LO.okey(s_st, s_nm)
+            rest = [k for k in keys if k != sk]
+            if tgt is None or where == "end":
+                rest.append(sk)
+            else:
+                tk = LO.okey(t_st, t_nm)
+                i = rest.index(tk) if tk in rest else len(rest)
+                rest.insert(i if where == "above" else i + 1, sk)
+            self.save_order(rest)
+            return
+        pre = lambda k: LO.split_key(k)[0]
+        if s_nm is not None:
+            # CADレイヤ：同じデータ単位の中だけで動かす
+            if t_st is not s_st:
+                self.draw.status("CADレイヤはそのデータ単位の中で並べ替えます。ほかのデータ単位のCADレイヤと交互に並べるときは"
+                                 "「表示順（上ほど優先）」に切り替えてください（データ単位を移すときは「作図データへ移す」）")
+                return
+            mine = [k for k in keys if pre(k) == s_st.prefix]
+            slots = [i for i, k in enumerate(keys) if pre(k) == s_st.prefix]
+            sk = LO.okey(s_st, s_nm)
+            seq = [k for k in mine if k != sk]
+            if t_nm is None:                        # データ単位の行に重ねた → そのデータ単位のいちばん上
+                seq.insert(0, sk)
+            else:
+                tk = LO.okey(t_st, t_nm)
+                i = seq.index(tk) if tk in seq else len(seq)
+                seq.insert(i if where == "above" else i + 1, sk)
+            new = list(keys)
+            for i, k in zip(slots, seq):
+                new[i] = k
+            self.save_order(new)
+            return
+        # データ単位：まとめて動かす
+        blocks, order = {}, []
+        for k in keys:
+            p_ = pre(k)
+            if p_ not in blocks:
+                blocks[p_] = []
+                order.append(p_)
+            blocks[p_].append(k)
+        sp = s_st.prefix
+        order.remove(sp)
+        if t_st is None or where == "end":
+            order.append(sp)
         else:
-            t.setRootIsDecorated(True)
-            t.setDragDropMode(QAbstractItemView.NoDragDrop)
-            t.setDragEnabled(False)
+            tp = t_st.prefix
+            i = order.index(tp) if tp in order else len(order)
+            below = where != "above" or t_nm is not None
+            order.insert(i + 1 if below else i, sp)
+        self.save_order([k for p_ in order for k in blocks[p_]])
 
     def _set_mode(self, on):
         self.order_mode = bool(on)
@@ -396,20 +484,20 @@ class CadLayerTable(QWidget):
         self.refresh()
 
     def _present(self, ctx):
-        """[(キー, 入れ物, CADレイヤ名, 統計, 非表示, ラベル)]（入れ物の順、名前の順）"""
+        """[(キー, データ単位, CADレイヤ名, 統計, 非表示, ラベル)]（データ単位の順、名前の順）"""
         from . import layer_order as LO
         out = []
         for st in self.containers():
             own = is_own(ctx, st)
             stats = self._stats(st, own)
             hid = self.hidden(st)
-            lab = "書き込み先" if own else "取込：%s" % st.title
+            lab = "作図データ" if own else "取込：%s" % st.title
             for nm in sorted(stats):
                 out.append((LO.okey(st, nm), st, nm, stats[nm], hid, lab))
         return out
 
     def order_keys(self):
-        """いまの表示順（キーの並び。上ほど手前）"""
+        """いまの表示順（キーの並び。上ほど優先）"""
         from . import layer_order as LO
         ctx = self.ctx()
         if ctx is None:
@@ -425,7 +513,7 @@ class CadLayerTable(QWidget):
         for k in order:
             _k, st, nm, d, hid, lab = by[k]
             it = self._leaf(QTreeWidgetItem(self.tree), st, nm, d, hid, lt_ja, label=lab)
-            it.setFlags(it.flags() | Qt.ItemIsDragEnabled)
+            it.setFlags(it.flags() | Qt.ItemIsDragEnabled | Qt.ItemIsDropEnabled)
             it.setData(1, ROLE_DATA, k)
             it.setToolTip(1, "%s ／ CADレイヤ「%s」（%s）" % (container_label(ctx, st), nm, st.gpkg))
             if not is_own(ctx, st):
@@ -453,7 +541,7 @@ class CadLayerTable(QWidget):
         self.refresh()
         if cur is not None:
             self.select_row(cur[0], cur[1])
-        self.draw.status("CADレイヤの表示順を変えました（上ほど手前。CAD出力もこの順）")
+        self.draw.status("CADレイヤの表示順を変えました（上ほど優先。CAD出力もこの順）")
 
     def apply_order(self):
         """記録した表示順をキャンバスに反映する"""
@@ -517,7 +605,7 @@ class CadLayerTable(QWidget):
         return None
 
     def names(self, st=None):
-        """入れ物のCADレイヤ名（既定は作図データ）"""
+        """データ単位のCADレイヤ名（既定は作図データ）"""
         return [it.data(0, ROLE_NAME) for it in self._leaves(st if st is not None else self.store())]
 
     def select_row(self, st, name=None):
@@ -643,7 +731,7 @@ class CadLayerTable(QWidget):
 
     def _change_attrs(self, st, nm, values, label, fill=None):
         """CADレイヤ nm の全地物の属性を変える（ひとつ戻すで戻せる）→ 件数。
-        fill：面の設定（alpha＝色塗りの不透明度、angle・spacing＝ハッチ着色の角度・用紙上の間隔 mm）"""
+        fill：面の設定（alpha＝塗りつぶしの不透明度、angle・spacing＝ハッチ着色の角度・用紙上の間隔 mm）"""
         import json
         ctx = self.ctx()
         ops = []
@@ -711,12 +799,12 @@ class CadLayerTable(QWidget):
         if nm is None:
             if is_own(ctx, st):
                 return
-            t, ok = QInputDialog.getText(self, "名前を変える", "取り込みデータの名前", text=st.title)
+            t, ok = QInputDialog.getText(self, "名前を変える", "取込データの名前", text=st.title)
             if ok and t.strip():
                 self.draw.plugin.rename_container(ctx, st, t.strip())
                 self.refresh()
             return
-        t, ok = QInputDialog.getText(self, "名前を変える", "CADレイヤ名（同じ入れ物に同じ名前があれば1つになります）", text=nm)
+        t, ok = QInputDialog.getText(self, "名前を変える", "CADレイヤ名（同じデータ単位に同じ名前があれば1つになります）", text=nm)
         t = t.strip() if ok else ""
         if not t or t == nm:
             return
@@ -734,7 +822,7 @@ class CadLayerTable(QWidget):
         self.select_row(st, t)
 
     def move_to_drawing(self, *a, prefix=None, skip_hidden=None):
-        """取り込みデータ → 作図データ（prefix / skip_hidden を渡すと確認画面を出さない）"""
+        """取込データ → 作図データ（prefix / skip_hidden を渡すと確認画面を出さない）"""
         sel = self.selected()
         ctx = self.ctx()
         if not sel or ctx is None or is_own(ctx, sel[0]):
@@ -771,7 +859,7 @@ class CadLayerTable(QWidget):
             return False
         st = sel[0]
         if confirm and QMessageBox.question(
-                self, "取り込みを削除", "取り込みデータ「%s」を、入れ物（ファイル）ごと削除しますか？\n元に戻せません。" % st.title) \
+                self, "取込データを削除", "取込データ「%s」を、データ単位（ファイル）ごと削除しますか？\n元に戻せません。" % st.title) \
                 != QMessageBox.Yes:
             return False
         self.draw.plugin.remove_container(ctx, st)

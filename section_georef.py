@@ -535,7 +535,7 @@ class SectionGeorefDialog(QDialog):
         else:
             c1, c2 = sd.project(self.p1)[0], sd.project(self.p2)[0]
             s0, dirn = c1, (1.0 if c2 >= c1 else -1.0)
-        # 取り込みデータの入れ物に入れる（納得したら「作図データへ移す」）
+        # 取込データに入れる（納得したら「作図データへ移す」）
         st = mgr.new_import(sd, os.path.splitext(os.path.basename(self.path_ed.text().strip()))[0] or "CAD断面図")
         f0 = ft["f"]
         kx, ky = self.kx, self.ky

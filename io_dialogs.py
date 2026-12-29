@@ -188,7 +188,7 @@ class ImportDialog(QDialog):
         # （作図データ・ほかの図面に書き足すことはしない。平面と断面の2Dデータは分けて管理する）
         self.dest = QComboBox()
         if target_store is not None:
-            self.dest.addItem("この断面図に、取り込みデータとして取り込む（作図データとは別の入れ物。納得したら作図データへ移す）", "target")
+            self.dest.addItem("この断面図に、取込データとして取り込む（作図データとは別のデータ単位。納得したら作図データへ移す）", "target")
         else:
             self.dest.addItem("新規のCADレイヤとして取り込む（図面ごとに別のレイヤ。あとでジオリファレンスできます）", "new")
         self.dest.setEnabled(False)
@@ -307,7 +307,7 @@ class ImportDialog(QDialog):
             d = self.dest.currentData()
             if d == "target":
                 store = self.target_store
-                if callable(store):        # 断面図：ファイルごとに取り込みデータの入れ物を作る
+                if callable(store):        # 断面図：ファイルごとに取込データを作る
                     store = store(os.path.splitext(os.path.basename(p))[0])
             else:
                 name = self.plugin.unique_title(os.path.splitext(os.path.basename(p))[0])   # 選んだファイルの名前のまま
@@ -315,7 +315,7 @@ class ImportDialog(QDialog):
                 store = CadStore(self.plugin.import_gpkg(name), space="import_" + sid, title=name, crs=self.plugin.target_crs(),
                                  kinds=KINDS_2D, prefix="imp_%s" % sid, group_path=["FG CAD", name])
                 self.plugin.import_stores.append(store)
-            with store.tagging(os.path.basename(p)):      # 取り込んだデータを1つのまとまりとして扱えるように
+            with store.tagging(os.path.basename(p)):      # 取り込んだデータを1つのグループとして扱えるように
                 counts = drawing_to_store(dw, store)
             self.result_store = store
             msg = "読み込みました: 線 %d / 点 %d / 文字 %d\n%s" % (
@@ -446,7 +446,7 @@ class ExportDialog(QDialog):
         # チェックを入れたときだけ、作図データ（元のデータ）も変わる
         self.m_store = QCheckBox("作図データも統合する（ファイル出力に合わせ、取込CADとGIS作図を統合する）")
         self.m_store.setChecked(False)
-        self.m_store.setToolTip("チェックなし：書き出すファイルの中だけでまとめ、作図データ・取り込みデータは変えません。\n"
+        self.m_store.setToolTip("チェックなし：書き出すファイルの中だけでまとめ、作図データ・取込データは変えません。\n"
                                 "チェックあり：「統合する」にしたデータを作図データにも取り込み、あとで CAD として編集できるようにします"
                                 "（作図データが変わります）。")
         gl.addWidget(self.m_store)
@@ -512,9 +512,9 @@ class ExportDialog(QDialog):
                 rows.append(dict(kind="layer", layer=lyr, title=lyr.name(), on=False,
                                  visible=bool(node and node.isVisible())))
         else:
-            # 断面図の取り込みデータ（まだ作図データへ移していないもの）
+            # 断面図の取込データ（まだ作図データへ移していないもの）
             for st in self.plugin.sections.imports(self.section):
-                rows.append(dict(kind="store", store=st, title=st.title + "（取り込みデータ）", on=False, sec_import=True))
+                rows.append(dict(kind="store", store=st, title=st.title + "（取込データ）", on=False, sec_import=True))
         self.rows = rows
         t = self.src_tbl
         t.setRowCount(len(rows))
@@ -678,7 +678,7 @@ class ExportDialog(QDialog):
             if self.fmt.currentIndex() != 0 and any(e.kind == "fill" for e in dw.entities):
                 r = QMessageBox.question(
                     self, "書出し", "SFC／P21 では色の塗りつぶしができません。ハッチ線に代替して出力しますか？\n\n"
-                    "はい：細かい間隔のハッチ線で、塗りつぶしたように見せます\nいいえ：色塗りは出力しません",
+                    "はい：細かい間隔のハッチ線で、塗りつぶしたように見せます\nいいえ：塗りつぶしは出力しません",
                     QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel, QMessageBox.Yes)
                 if r == QMessageBox.Cancel:
                     return
@@ -688,7 +688,7 @@ class ExportDialog(QDialog):
                                  self.name.text(), self.frame_chk.isChecked(), self.real_chk.isChecked(),
                                  fill_mode=fill_mode)
             if merged:
-                msg += "\n作図データに %d 件を取り込みました（平面図タブの「元に戻す」で取り消せます）。" % merged
+                msg += "\n作図データに %d 件を取り込みました（平面図タブの「ひとつ戻す」で取り消せます）。" % merged
             QMessageBox.information(self, "書出し", msg)
             self.accept()
         except Exception as ex:
@@ -744,16 +744,16 @@ def _export_drawing(dw, path, fmt, dxf_unit, scale, paper, orient, name, frame, 
         dw.meta["insunits"] = {0: 6, 1: 4}.get(dxf_unit)
         dxf_io.write_dxf(dw, path)
         return "DXF を書き出しました（%d 要素）\n%s%s\n%s" % (n, path, fix_txt, verify_written(path, 0, n, used_layers))
-    # SXF：塗りつぶし（色塗りの面）は書けないので、密なハッチ線に代える（または出力しない）
+    # SXF：塗りつぶし（塗りつぶしの面）は書けないので、密なハッチ線に代える（または出力しない）
     from .core.fillgeom import fills_to_lines, drop_fills, DENSE_MM
     if fill_mode == "hatch":
         dw.entities, n_fill = fills_to_lines(dw.entities, DENSE_MM * float(scale) / 1000.0)
         if n_fill:
-            fix_txt += "\n色塗り %d 面を、間隔 %.2f mm のハッチ線で塗りつぶしたように出力しました" % (n_fill, DENSE_MM)
+            fix_txt += "\n塗りつぶし %d 面を、間隔 %.2f mm のハッチ線で塗りつぶしたように出力しました" % (n_fill, DENSE_MM)
     else:
         dw.entities, n_fill = drop_fills(dw.entities)
         if n_fill:
-            fix_txt += "\n注意: 色塗り %d 面は出力していません（SFC/P21 は塗りつぶしができないため）" % n_fill
+            fix_txt += "\n注意: 塗りつぶし %d 面は出力していません（SFC/P21 は塗りつぶしができないため）" % n_fill
     n = len(dw.entities)
     bb = dw.bbox() or (0, 0, 1, 1)
     ratio = 1.0 / scale

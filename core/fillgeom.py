@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-FG CAD Studio - 面（色塗り・ハッチ着色）の幾何（QGIS に依存しない部分）
+FG CAD Studio - 面（塗りつぶし・ハッチ着色）の幾何（QGIS に依存しない部分）
 
 - hatch_lines: 多角形の内側に平行線を引く（ハッチ着色・CAD出力用）
 - triangulate: 穴の無い単純多角形を三角形に分ける（耳切り法。DXF の SOLID 出力用）
-- tile_lines: ユーザ取込みの模様（1枚の模様）を敷き詰めて、多角形で切り抜く
+- tile_lines: ユーザシンボルの模様（1枚の模様）を敷き詰めて、多角形で切り抜く
 """
 import math
 
@@ -105,7 +105,7 @@ def triangulate(ring):
 
 
 def tile_lines(pattern, rings, k=1.0, angle_deg=0.0, origin=None):
-    """ユーザ取込みの模様を敷き詰める。
+    """ユーザシンボルの模様を敷き詰める。
 
     pattern: {"w": 幅, "h": 高さ, "shift": 段ごとのずらし（幅に対する比）, "lines": [[(x,y),…], …]}（模様の座標＝用紙上の mm）
     k: 用紙 1mm あたりの実座標（作図縮尺）
@@ -154,7 +154,7 @@ DENSE_WIDTH = 0.35     # その線幅（mm）。間隔より太くして、塗�
 
 
 def fills_to_lines(entities, spacing, width=DENSE_WIDTH, angle=45.0):
-    """色塗りの要素（kind="fill"）を、密なハッチ線に置き換える（SFC/P21 用）→ (新しい要素のリスト, 置き換えた数)。
+    """塗りつぶしの要素（kind="fill"）を、密なハッチ線に置き換える（SFC/P21 用）→ (新しい要素のリスト, 置き換えた数)。
     spacing は要素の座標での線の間隔"""
     from .cadmodel import Entity
     out, n = [], 0

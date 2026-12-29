@@ -115,7 +115,7 @@ def _f(v):
 class SectionImportDialog(QDialog):
     TITLES = {"points": "平面図レイヤの点を断面線に投影", "cross": "平面図レイヤの線と断面線の交点を描写",
               "lines3d": "平面図の3D線・点を断面線に投影",
-              "surface": "別のDEM面を追加", "boring": "ボーリング柱状CSV", "csv": "CSV（座標点）を追加"}
+              "surface": "別のDEM面を追加", "boring": "ボーリング柱状CSV"}
 
     def __init__(self, plugin, parent, sd, kind):
         super(SectionImportDialog, self).__init__(parent)
@@ -250,22 +250,9 @@ class SectionImportDialog(QDialog):
             "  上端深度(top), 下端深度(bottom), 土質(soil), 模様(pattern, 任意)\n"
             "  1行 = 1地層。同じ孔名の行がまとめて1本の柱になります"))
 
-    def _ui_csv(self):
-        self._file("CSVファイル", "CSV (*.csv *.txt)")
-        m = QComboBox()
-        m.addItems(["追加距離,標高", "X,Y,Z（断面へ投影）"])
-        self.form.addRow("列の形式", m)
-        self.w["mode"] = m
-        self._dbl("buffer", "取込範囲（m, XYZ時）", 20.0)
-        self._text("name", "レイヤ名", "CSV")
-        self._color("color", "色", "#0a7f8c")
-        self.w["as_line"] = QCheckBox("線として結ぶ（オフ=点）")
-        self.w["as_line"].setChecked(True)
-        self.form.addRow(self.w["as_line"])
-
     # ---------------------------------------------------- 実行
     def _ok(self):
-        # 取り込みデータの入れ物に入れる（断面図の作図データとは別。納得したら「作図データへ移す」）
+        # 取込データに入れる（断面図の作図データとは別。納得したら「作図データへ移す」）
         lyr = self.w.get("layer").currentLayer() if self.w.get("layer") is not None else None
         what = lyr.name() if lyr is not None else (os.path.basename(self.w["file"].text()) if "file" in self.w else "")
         title = "%s（%s）" % (self.TITLES.get(self.kind, self.kind), what) if what else self.TITLES.get(self.kind, self.kind)
@@ -273,7 +260,7 @@ class SectionImportDialog(QDialog):
         try:
             with self._target.tagging(title):
                 msg = getattr(self, "_run_" + self.kind)()
-            if self._target.feature_count() == 0:       # 何も入らなかった入れ物は残さない
+            if self._target.feature_count() == 0:       # 何も入らなかったデータ単位は残さない
                 self.mgr.remove_import(self.sd, self._target)
         except Exception as ex:
             try:
@@ -543,39 +530,6 @@ class SectionImportDialog(QDialog):
             idx = lyr2.fields().indexOf("linetype")
             lyr2.dataProvider().changeAttributeValues({i: {idx: lt} for i in ids})
         return "「%s」を追加しました（%d 点）" % (name, len(prof))
-
-    def _run_csv(self):
-        path = self.w["file"].text()
-        rows = read_csv_rows(path)
-        if not rows:
-            raise ValueError("CSVが空です")
-        mode = self.w["mode"].currentIndex()
-        col = self.w["color"].color().name()
-        name = self.w["name"].text() or "CSV"
-        st = self._store()
-        start = 1 if _f(rows[0][0]) is None else 0
-        pts = []
-        for r in rows[start:]:
-            if mode == 0:
-                s, z = _f(r[0]), _f(r[1]) if len(r) > 1 else None
-                if s is None or z is None:
-                    continue
-                pts.append((s + self.sd.x0, z * self.sd.ve))
-            else:
-                x, y, z = _f(r[0]), _f(r[1]), _f(r[2]) if len(r) > 2 else None
-                if None in (x, y, z):
-                    continue
-                s, off = self.sd.project((x, y))
-                if abs(off) <= self.w["buffer"].value():
-                    pts.append(self.sd.to_section(s, z))
-        if mode == 1:
-            pts.sort(key=lambda p: p[0])
-        if self.w["as_line"].isChecked() and len(pts) >= 2:
-            self._add_line(st, pts, col, name)
-        else:
-            st.add_features("point", [(QgsGeometry.fromPointXY(QgsPointXY(*p)),
-                                       {"cad_layer": name, "color": col, "marker": 2, "size": 2.0}) for p in pts])
-        return "%d 点を取り込みました" % len(pts)
 
     def _run_boring(self):
         rows = read_csv_rows(self.w["file"].text())

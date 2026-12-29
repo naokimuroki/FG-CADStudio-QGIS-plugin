@@ -338,7 +338,7 @@ def write_sheet(store, sd, anchor, label_xy=None):
     fl = getattr(sd, "frame_layer", None) or FRAME_LAYER
     params = {"sheet": sid, "title": sd.title(), "anchor": [anchor[0], anchor[1]], "def": sd.to_dict()}
     pj = json.dumps(params, ensure_ascii=False)
-    grp = "sheet_" + sid                      # 方眼紙の線・枠・座標値は1つのまとまり（選んでまとめて消せる）
+    grp = "sheet_" + sid                      # 方眼紙の線・枠・座標値は1つのグループ（選んでまとめて消せる）
     items = []
     for pts, major in b["grid"]:
         items.append((pts_to_geom(pts), {"cad_layer": gl, "color": GRID_COLOR, "linetype": "dashed",

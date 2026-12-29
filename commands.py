@@ -109,7 +109,7 @@ class FreehandCmd(Command):
 
 class LineCmd(Command):
     key, label, group = "line", "線分", "線"
-    tip = "2点で線分。距離・角度固定欄、または @距離<角度 入力で正確に作図"
+    tip = "2点で線分。「距離・角度を指定」欄、または @距離<角度 入力で正確に作図"
     steps = [(PT, "始点"), (PT, "終点")]
 
     def preview(self, ctx, pts, picks, cur):
@@ -894,23 +894,23 @@ class ArrayPolarCmd(_XformCmd):
 
 # ================================================================ 注記
 # ---------------------------------------------------------------- 選択・削除・書き換え（edit_tools.EditTool で動く）
-GROUP_PARAM = ("unit", "選ぶ単位", "作図のまとまり（寸法・注記など）", "choice",
-               ["作図のまとまり（寸法・注記など）", "1つずつ", "取り込んだデータごと"])
+GROUP_PARAM = ("unit", "単位", "作図単位", "choice",
+               ["地物1つ", "作図単位", "CADレイヤ単位", "データ単位"])     # 小さい順
 
 
 class SelectCmd(Command):
     key, label, group = "sel_pick", "選択（クリック・ドラッグ）", "編集"
     edit_mode = "select"
     tip = ("クリックで選択（Shift で追加・外す。重なっているときは同じ所をもう一度クリックで次）。"
-           "範囲の選び方：長方形（ドラッグ。左→右は囲んだもの、右→左は掛かったもの）／多角形（クリックで頂点、右クリック・Enter で確定）"
+           "選択方法：長方形（ドラッグ。左→右は全てを囲んだ地物、右→左は一部でも掛かった地物）／多角形（クリックで頂点、右クリック・Enter で確定）"
            "／フリーハンド（ドラッグで囲む）／円（中心から半径をドラッグ）。Shift を押しながらだと今の選択に加えます。"
            "Delete で削除、Esc で解除。線・点・文字・面をレイヤを問わず選べます")
     params = [GROUP_PARAM,
-              ("shape", "範囲の選び方", "長方形（ドラッグ）", "choice",
+              ("shape", "選択方法", "長方形（ドラッグ）", "choice",
                ["長方形（ドラッグ）", "多角形（クリック、右クリックで確定）", "フリーハンド（ドラッグで囲む）",
                 "円（中心から半径をドラッグ）"]),
-              ("hit", "範囲で選ぶもの（長方形以外）", "掛かったもの（一部でも入る）", "choice",
-               ["掛かったもの（一部でも入る）", "囲んだもの（全部入る）"])]
+              ("hit", "範囲で選ぶもの（長方形以外）", "一部でも掛かった地物を選択", "choice",
+               ["一部でも掛かった地物を選択", "全てを囲んだ地物を選択"])]
 
 
 class EraseCmd(Command):
@@ -1040,7 +1040,7 @@ class TextCmd(Command):
 
 class PointCmd(Command):
     key, label, group = "point", "点（座標記入）", "注記"
-    tip = "クリック or 座標入力（100,200）。測量座標モードでは X(北),Y(東) の順"
+    tip = "クリック or 座標入力（100,200）。初期値の測量座標では X(北),Y(東) の順（基本設定タブの「数学座標」にチェックすると x(東),y(北) の順）"
     steps = [(PT, "点の位置")]
     params = [("label", "座標を記入（表記は「座標の表記」設定）", False, "bool", None)]
 
@@ -1344,22 +1344,22 @@ class ArrowCmd(Command):
 
 
 # ================================================================ 模様
-RANGE_OPTS = ["範囲を描く（クリック、右クリックで確定）", "線で囲まれた範囲の内側をクリック",
-              "選んだ線で囲まれた範囲の内側をクリック"]
-RANGE_PARAM = ("range", "範囲の決め方", RANGE_OPTS[0], "choice", RANGE_OPTS)
+RANGE_OPTS = ["範囲を指定して着色する（クリック、右クリックで確定）", "クリックした周辺の線で囲まれた範囲を着色する",
+              "選んだ線で囲んだ範囲を着色する"]
+RANGE_PARAM = ("range", "着色範囲の決め方", RANGE_OPTS[0], "choice", RANGE_OPTS)
 
 
 def range_mode(v):
     v = str(v or "")
     if v.startswith("選んだ"):
         return "selected"
-    if v.startswith("線で囲"):
+    if v.startswith("線で囲") or v.startswith("クリックした周辺"):     # 旧名「線で囲まれた範囲の内側をクリック」も
         return "click"
     return "draw"
 
 
 class RangeCmd(Command):
-    """範囲を決めて作る（模様・色塗り・ハッチ着色の共通）。範囲は、
+    """範囲を決めて作る（模様・塗りつぶし・ハッチ着色の共通）。範囲は、
     ・描く：クリックで頂点（吸着・座標入力も使える）、右クリック/Enter で確定
     ・線で囲まれた範囲：内側を1回クリック（近くの線から囲む範囲を自動で探す）
     ・選んだ線で囲まれた範囲：先に「選択」で線を選び、内側を1回クリック"""
@@ -1380,15 +1380,37 @@ class RangeCmd(Command):
         return ctx.range_rings(range_mode(ctx.param("range")), pts)
 
 
+# 模様・塗りつぶし・ハッチ着色を記録する CAD レイヤは、作図の確認画面（クリックしたとき）で決める。
+# ツールの設定には出さず、決めた名前は params[ツール]["layer"] に覚える（今の CAD レイヤは変えない）
+
+
+def own_layer(ctx, default):
+    """塗りつぶし・ハッチ着色を記録する CAD レイヤ（確認画面で決めたもの。無ければ default）"""
+    vals = ctx.s.params.get(ctx.cmd.key, {}) if ctx.cmd is not None else {}
+    return (vals.get("layer") or "").strip() or default
+
+
+def pattern_layer(ctx, name):
+    """模様を記録する CAD レイヤ。未設定、または初期値（模様_模様名）のまま選んだときは、今の模様の名前に合わせる"""
+    vals = ctx.s.params.get(ctx.cmd.key, {}) if ctx.cmd is not None else {}
+    lay = (vals.get("layer") or "").strip()
+    if not lay or vals.get("layer_auto"):
+        return ("模様_" + name) if name else (lay or None)
+    return lay
+
+
 class HatchCmd(RangeCmd):
     key, label, group = "hatch", "地質模様", "模様"
     tip = ("範囲を決めて模様を入れる（範囲の決め方を選べます。描くときは吸着・座標入力が使えます）。"
            "模様は線データとして作図（DXF/SFCで線として開ける）。"
            "土・岩の模様と文字記号は全地連『ボーリング柱状図作成及びボーリングコア取扱い・保管要領（案）・同解説』(2017)、"
-           "（自作）は要領に無い模様")
+           "（オリジナル）は要領に無い、このプラグイン独自の模様")
     params = [RANGE_PARAM, ("pattern", "模様", H.label("sandy_gravel"), "choice", H.LABELS),
-              ("size", "大きさ倍率", 1.0, "float", None), ("angle", "角度", 0.0, "float", None),
-              ("own_layer", "模様名のレイヤにする", True, "bool", None)]
+              ("size", "大きさ倍率", 1.0, "float", None), ("angle", "角度", 0.0, "float", None)]
+
+    def pattern_name(self, vals):
+        k = H.resolve(vals.get("pattern", self.params[1][2]))
+        return H.PATTERN_NAMES.get(k, "") if k else ""
 
     def finish(self, ctx, pts, picks):
         rings = self.rings(ctx, pts)
@@ -1396,8 +1418,9 @@ class HatchCmd(RangeCmd):
         name = H.PATTERN_NAMES[key]
         lines = H.generate(key, rings, ctx.mm(1.0), ctx.param("size"), ctx.param("angle"),
                            seed=int(abs(pts[0][0] * 7 + pts[0][1] * 13)) % 100000)
-        layer = ("模様_" + name) if ctx.param("own_layer") else None
-        ctx.add_lines_bulk(lines, kind="hatch", layer=layer, params={"type": "hatch", "pattern": key})
+        layer = pattern_layer(ctx, name)
+        ctx.add_lines_bulk(lines, kind="hatch", layer=layer, params={"type": "hatch", "pattern": key},
+                           style=ctx.layer_style(layer))
         return "模様「%s」: %d 本の線" % (name, len(lines))
 
 
@@ -1407,26 +1430,32 @@ def _user_pattern_names():
 
 
 class HatchUserCmd(RangeCmd):
-    key, label, group = "hatch_user", "ユーザ取込み", "模様"
-    tip = ("CADで描いた模様（1枚分）を取り込んで、決めた範囲に敷き詰める。模様は用紙上の大きさで、作図縮尺に合わせて実寸にします。"
+    key, label, group = "hatch_user", "ユーザシンボル", "模様"
+    tip = ("CADで描いた模様を取り込んで、決めた範囲に繰り返し並べる。模様は用紙上の mm（図面の1単位＝1mm）で、"
+           "作図縮尺に合わせて実寸にします。模様の大きさは「大きさ倍率」で変えます"
+           "（例：幅 10mm の模様を幅 100mm の範囲に入れると 10 個。倍率 0.1 なら 100 個）。"
            "取り込んだ模様は、ほかのプロジェクトでも使えます")
     params = [RANGE_PARAM, ("upat", "模様", "", "choice", _user_pattern_names),
               ("import", "模様を取り込む…", None, "action", "import_pattern"),
               ("remove", "選んでいる模様を一覧から消す", None, "action", "remove_pattern"),
-              ("size", "大きさ倍率", 1.0, "float", None), ("angle", "角度", 0.0, "float", None),
-              ("own_layer", "模様名のレイヤにする", True, "bool", None)]
+              ("size", "大きさ倍率", 1.0, "float", None), ("angle", "角度", 0.0, "float", None)]
+
+    def pattern_name(self, vals):
+        return vals.get("upat", "") or ""
 
     def import_pattern(self, panel):
-        from .userpat import ImportPatternDialog
-        dlg = ImportPatternDialog(panel)
-        if dlg.exec_() and dlg.result:
-            panel.s.params.setdefault(self.key, {})["upat"] = dlg.result["name"]
-            msg = "模様「%s」を取り込みました（%.3g × %.3g mm、線 %d 本%s）" % (
-                dlg.result["name"], dlg.result["w"], dlg.result["h"], len(dlg.result["lines"]),
-                "。外側の四角形を模様1枚の大きさにしました" if dlg.result.get("frame") else "")
-            if dlg.result.get("skipped"):
-                msg += "。文字・点 %d 個は使いません" % dlg.result["skipped"]
+        """CAD ファイルを選ぶだけで取り込む（設定の画面は出さない。大きさ倍率・角度はツールの設定で）"""
+        from .userpat import import_dialog
+        pat = import_dialog(panel)
+        if pat:
+            panel.s.params.setdefault(self.key, {})["upat"] = pat["name"]
+            msg = "模様「%s」を取り込みました（1つの大きさ %.3g × %.3g mm、線 %d 本%s）" % (
+                pat["name"], pat["w"], pat["h"], len(pat["lines"]),
+                "。外側の四角形は区切りとして使い、描きません" if pat.get("frame") else "")
+            if pat.get("skipped"):
+                msg += "。文字・点 %d 個は使いません" % pat["skipped"]
             panel.status(msg)
+            panel.rebind() if hasattr(panel, "rebind") else None
 
     def remove_pattern(self, panel):
         from .userpat import remove
@@ -1445,35 +1474,36 @@ class HatchUserCmd(RangeCmd):
             raise ValueError("模様を選んでください（無ければ「模様を取り込む…」で取り込みます）")
         rings = self.rings(ctx, pts)
         lines = tile_lines(pat, rings, ctx.mm(1.0) * float(ctx.param("size") or 1.0), float(ctx.param("angle") or 0.0))
-        layer = ("模様_" + name) if ctx.param("own_layer") else None
-        ctx.add_lines_bulk(lines, kind="hatch", layer=layer, params={"type": "hatch_user", "pattern": name})
+        layer = pattern_layer(ctx, name)
+        ctx.add_lines_bulk(lines, kind="hatch", layer=layer, params={"type": "hatch_user", "pattern": name},
+                           style=ctx.layer_style(layer))
         return "模様「%s」: %d 本の線" % (name, len(lines))
 
 
 class FillSolidCmd(RangeCmd):
-    key, label, group = "fill_solid", "色塗り", "色塗り・ハッチ着色"
+    key, label, group = "fill_solid", "塗りつぶし", "塗りつぶし・ハッチ着色"
     tip = ("範囲を色で塗る（面として作る。選択・移動・削除・スタイル変更ができます）。"
            "範囲は「描く」か、線で囲まれた範囲の内側をクリック。重なった線は「選択」で同じ所をもう一度クリックすると次の線を選べます")
     params = [RANGE_PARAM, ("color", "塗る色", "#f4d03f", "color", None),
-              ("opacity", "不透明度（%）", 55, "int", None),
-              ("layer", "CADレイヤ（空欄＝今のCADレイヤ）", "色塗り", "str", None)]
+              ("opacity", "不透明度（%）", 55, "int", None)]
+    layer_default = "塗りつぶし"          # 記録する CAD レイヤの初期値（確認画面で変えられる）
 
     def finish(self, ctx, pts, picks):
         rings = self.rings(ctx, pts)
         op = max(0, min(100, int(ctx.param("opacity") or 0)))
         ctx.add_fill(rings, "solid", ctx.param("color"), {"alpha": int(round(op * 2.55))},
-                     layer=(ctx.param("layer") or "").strip() or None)
-        return "色塗り（不透明度 %d%%）" % op
+                     layer=own_layer(ctx, self.layer_default))
+        return "塗りつぶし（不透明度 %d%%）" % op
 
 
 class FillHatchCmd(RangeCmd):
-    key, label, group = "fill_hatch", "ハッチ着色", "色塗り・ハッチ着色"
+    key, label, group = "fill_hatch", "ハッチ着色", "塗りつぶし・ハッチ着色"
     tip = ("範囲を色付きの平行線（ハッチ）で塗る（面として作る。CADへは線として書き出します）。"
            "間隔は用紙上の mm（作図縮尺で実寸にします）")
     params = [RANGE_PARAM, ("color", "線の色", "#c0392b", "color", None),
               ("angle", "角度", 45.0, "float", None), ("spacing", "間隔（用紙上 mm）", 2.0, "float", None),
-              ("lw", "線幅（mm）", 0.18, "float", None),
-              ("layer", "CADレイヤ（空欄＝今のCADレイヤ）", "ハッチ着色", "str", None)]
+              ("lw", "線幅（mm）", 0.18, "float", None)]
+    layer_default = "ハッチ着色"
 
     def finish(self, ctx, pts, picks):
         rings = self.rings(ctx, pts)
@@ -1483,7 +1513,7 @@ class FillHatchCmd(RangeCmd):
         ang = float(ctx.param("angle") or 0.0)      # 地図（断面）の X 軸から反時計回り
         ctx.add_fill(rings, "hatch", ctx.param("color"),
                      {"angle": ang, "dist": ctx.mm(sp), "spacing_mm": sp}, width=float(ctx.param("lw") or 0.18),
-                     layer=(ctx.param("layer") or "").strip() or None)
+                     layer=own_layer(ctx, self.layer_default))
         return "ハッチ着色（%g° 間隔 %g mm）" % (float(ctx.param("angle") or 0.0), sp)
 
 
@@ -1555,7 +1585,7 @@ class GradeLineCmd(Command):
 # ================================================================ 図面の座標系（図面X軸の向き・原点）
 class UcsLineCmd(Command):
     key, label, group = "ucs_line", "図面X軸を線に合わせる", "座標系"
-    tip = "選んだ線の向きを図面のX軸にする（クリックした側が正の向き）。「原点も設定」で線の端点を原点に"
+    tip = "選んだ線の向きを図面X軸（縦軸）にする（クリックした側が正の向き）。「原点も設定」で線の端点を原点に"
     steps = [(PK, "基準にする線（正の向きの端の近く）を選択")]
     params = [("origin", "原点も設定（線の始点）", False, "bool", None)]
 
@@ -1571,7 +1601,7 @@ class UcsLineCmd(Command):
             ctx.s.ucs_origin = [a[0], a[1]]
         if self.cb:
             self.cb()
-        return "図面X軸 = " + ctx.fmt_ang(ctx.s.ucs_angle) + "（東から反時計回り）"
+        return "図面X軸 = 北から " + ctx.fmt_ang(G.norm_deg(90.0 - ctx.s.ucs_angle)) + "（時計回り）"
 
 
 class Ucs2PCmd(Command):
@@ -1590,7 +1620,7 @@ class Ucs2PCmd(Command):
         ctx.s.ucs_origin = [pts[0][0], pts[0][1]]
         if self.cb:
             self.cb()
-        return "図面X軸 = " + ctx.fmt_ang(ctx.s.ucs_angle) + "、原点 (%.3f, %.3f)" % pts[0]
+        return "図面X軸 = 北から " + ctx.fmt_ang(G.norm_deg(90.0 - ctx.s.ucs_angle)) + "（時計回り）、原点 (%.3f, %.3f)" % pts[0]
 
 
 # ================================================================ 一覧
@@ -1620,6 +1650,6 @@ MODES = [
                                                             "sel_text", "sel_style"]),
                       ("線の加工", ["fillet", "chamfer", "trim", "extend", "break"]),
                       ("移動・複写", ["move", "copy", "rotate", "mirror", "scale", "array_rect", "array_polar"])]),
-    ("模様", "hatch", [("模様（範囲を決めて入れる）", ["hatch", "hatch_user"]),
-                      ("色塗り・ハッチ着色（面）", ["fill_solid", "fill_hatch"])]),
+    ("着色", "hatch", [("模様（範囲を決めて入れる）", ["hatch", "hatch_user"]),
+                      ("塗りつぶし・ハッチ着色（面）", ["fill_solid", "fill_hatch"])]),
 ]

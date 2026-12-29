@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-FG CAD Studio - 書き込む CAD レイヤの確認
+FG CAD Studio - 作図する CAD レイヤの確認
 
-作図のツール（線・円・寸法・文字・模様・色塗り・方眼紙など）を選ぶたびに、
+作図のツール（線・円・寸法・文字・模様・塗りつぶし・方眼紙など）を選ぶたびに、
 これから描くものをどの CAD レイヤに記録するかを、別ウィンドウで確かめる。
-「基本設定」の「ツールを選ぶたびに、書き込むCADレイヤを確認する」で切り替えられる。
+基本設定タブの「作図ツールを操作するたびに、CAD レイヤを確認する」で切り替えられる。
 """
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QColor
@@ -53,7 +53,7 @@ class LayerConfirmDialog(QDialog):
         """fixed: [(項目名, 既定のCADレイヤ名)]（方眼紙の「方眼」「図枠」のように、名前だけを決めるとき）"""
         super(LayerConfirmDialog, self).__init__(parent)
         self.plugin, self.store, self.s, self.cmd = plugin, store, settings, cmd
-        self.setWindowTitle("書き込む CAD レイヤの確認")
+        self.setWindowTitle("作図する CAD レイヤの確認")
         from .theme import apply as _theme
         _theme(self)
         self.setMinimumWidth(540)
@@ -67,7 +67,10 @@ class LayerConfirmDialog(QDialog):
         self.own = None
         params = {p[0]: p for p in (cmd.params if cmd else [])}
         vals = settings.params.get(cmd.key, {}) if cmd else {}
-        self.kind = "fixed" if fixed else ("param" if "layer" in params else "style")
+        # pattern：模様（地質模様・ユーザシンボル）。CAD レイヤを自由に選び、その色・線種・線幅で描く。
+        #   今の CAD レイヤ（直近に使ったもの）は変えない
+        self.pattern = cmd is not None and hasattr(cmd, "pattern_name")
+        self.kind = "fixed" if fixed else ("pattern" if self.pattern else ("param" if ("layer" in params or hasattr(cmd, "layer_default")) else "style"))
         if fixed:
             f = QFormLayout()
             for label, default in fixed:
@@ -84,22 +87,30 @@ class LayerConfirmDialog(QDialog):
             self.layer_cb = QComboBox()
             self.layer_cb.setEditable(True)
             self.layer_cb.addItems(names)
-            if self.kind == "param":
-                cur = (vals.get("layer", params["layer"][2]) or "").strip() or settings.layer
+            if self.kind == "pattern":
+                pat = cmd.pattern_name(vals)
+                self.pattern_default = ("模様_" + pat) if pat else "模様"
+                cur = (vals.get("layer", "") or "").strip()
+                if not cur or vals.get("layer_auto"):
+                    cur = self.pattern_default          # 初期値のまま使っていたら、今の模様の名前に合わせる
+                if cur not in names:
+                    self.layer_cb.insertItem(0, cur)
+            elif self.kind == "param":
+                dflt = getattr(cmd, "layer_default", None) or (params["layer"][2] if "layer" in params else "")
+                cur = (vals.get("layer", dflt) or "").strip() or dflt or settings.layer
+                if cur not in names:
+                    self.layer_cb.insertItem(0, cur)
             else:
                 cur = settings.layer
             self.layer_cb.setEditText(cur)
             f.addRow("記録する CAD レイヤ", self.layer_cb)
-            if self.kind == "style":
+            if self.kind in ("style", "pattern"):
                 self.color = QgsColorButton()
                 self.lt = QComboBox()
                 for (n, _), ja in zip(SXF_LINETYPES, SXF_LINETYPE_JA):
                     self.lt.addItem(ja, n)
-                self.w = QDoubleSpinBox()
-                self.w.setRange(0.0, 10.0)
-                self.w.setDecimals(2)
-                self.w.setSingleStep(0.05)
-                self.w.setSuffix(" mm")
+                from .widthspin import WidthSpin
+                self.w = WidthSpin()         # ▲▼で標準線幅に沿って動く
                 f.addRow("色", self.color)
                 f.addRow("線種", self.lt)
                 f.addRow("線幅", self.w)
@@ -109,23 +120,13 @@ class LayerConfirmDialog(QDialog):
                 tip = QLabel("色・不透明度などはツールの設定で決めます。")
                 tip.setObjectName("tip")
                 f.addRow(tip)
+            if self.kind == "pattern":
+                tip = QLabel("模様ごとに CAD レイヤを分けるときは、模様ごとに別の名前にします（初期値は「模様_模様名」）。")
+                tip.setObjectName("tip")
+                tip.setWordWrap(True)
+                f.addRow(tip)
             v.addWidget(gb)
-            if "own_layer" in params:
-                own = vals.get("own_layer", params["own_layer"][2])
-                pat = self._pattern_name(vals, params)
-                self.own = QRadioButton("模様名の CAD レイヤ（%s）" % ("模様_" + pat if pat else "模様_○○"))
-                other = QRadioButton("上で選んだ CAD レイヤ")
-                grp = QButtonGroup(self)
-                grp.addButton(self.own)
-                grp.addButton(other)
-                (self.own if own else other).setChecked(True)
-                hb = QHBoxLayout()
-                hb.addWidget(self.own)
-                hb.addWidget(other)
-                v.addLayout(hb)
-                self.layer_cb.setEnabled(not own)
-                self.own.toggled.connect(lambda on: self.layer_cb.setEnabled(not on))
-        self.always = QCheckBox("ツールを選ぶたびに確認する（基本設定でも切り替え可）")
+        self.always = QCheckBox("ツールを選ぶたびに、レイヤ設定の確認をする（基本設定タブでも切り替え可）")
         self.always.setChecked(bool(getattr(settings, "confirm_layer", True)))
         v.addWidget(self.always)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -137,16 +138,6 @@ class LayerConfirmDialog(QDialog):
         if self.layer_cb is not None:
             self.layer_cb.setFocus()
             self.layer_cb.lineEdit().selectAll()
-
-    @staticmethod
-    def _pattern_name(vals, params):
-        if "pattern" in params:
-            from .core import hatch as H
-            k = H.resolve(vals.get("pattern", params["pattern"][2]))
-            return H.PATTERN_NAMES.get(k, "") if k else ""
-        if "upat" in params:
-            return vals.get("upat", "") or ""
-        return ""
 
     def _load_style(self, name):
         st = self.plugin.layer_style(name, self.store) if name else None
@@ -171,12 +162,14 @@ class LayerConfirmDialog(QDialog):
             s.layer = self.layer()
             s.color, s.linetype, s.width = self.color.color().name(), self.lt.currentData(), float(self.w.value())
             self.plugin.set_layer_style(s.layer, s.color, s.linetype, s.width)
+        elif self.kind == "pattern":
+            p = s.params.setdefault(self.cmd.key, {})
+            p["layer"] = self.layer()
+            p["layer_auto"] = self.layer() == self.pattern_default
+            self.plugin.set_layer_style(self.layer(), self.color.color().name(), self.lt.currentData(),
+                                        float(self.w.value()))
         elif self.kind == "param":
             s.params.setdefault(self.cmd.key, {})["layer"] = self.layer()
-        if self.own is not None:
-            s.params.setdefault(self.cmd.key, {})["own_layer"] = self.own.isChecked()
-            if not self.own.isChecked() and self.kind == "style":
-                pass
         self.plugin.save_settings()
         if draw is not None:
             try:

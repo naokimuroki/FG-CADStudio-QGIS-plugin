@@ -143,7 +143,10 @@ class SheetPanel(QWidget):
         b_ucs = QPushButton("図面X軸に合わせる")
         b_ucs.setObjectName("light")
         b_ucs.setToolTip("基本設定の図面X軸の向きを用紙の向きにする")
-        b_ucs.clicked.connect(lambda: self.sh_angle.setValue(float(self.plugin.settings.ucs_angle or 0.0)))
+        # 用紙の横＝図面の横（図面Y軸＝X軸から時計回り90°）
+        b_ucs.clicked.connect(lambda: self.sh_angle.setValue(
+            ((float(self.plugin.settings.ucs_angle if self.plugin.settings.ucs_angle is not None else 90.0) - 90.0
+              + 180.0) % 360.0) - 180.0))
         g.addWidget(QLabel("用紙の向き"), 1, 0)
         g.addWidget(self.sh_angle, 1, 1)
         g.addWidget(b_ucs, 1, 2)

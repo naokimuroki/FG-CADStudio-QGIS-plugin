@@ -23,18 +23,19 @@ class Settings(object):
         self.text_mm = 2.5
         self.scale = 500.0
         self.angle_step = 15.0
-        self.survey_xy = False
+        self.survey_xy = True        # 測量座標（X＝縦・北, Y＝横・東）が初期値。数学座標はチェックで入れ替え
         self.lock_angle = None
         self.lock_dist = None
         self.dem = None
         self.params = {}        # cmd_key -> {param: value}
         # 図面の座標系（図面X軸の向き・原点）と表示
-        self.ucs_angle = 0.0          # 図面X軸の向き（地図の東から反時計回り, 度）
+        self.ucs_angle = 90.0         # 図面X軸（縦軸）の向き（地図の東から反時計回りの数学角, 度）。90 = 北
+        #   図面X軸は測量座標と同じく「縦」の軸。図面Y軸はX軸から時計回り90°（＝図面の横）
         self.ucs_origin = None        # 図面座標の原点（地図座標）。None なら地図原点
         self.ucs_set = False          # 図面X軸の向きを決めたか（未設定なら水平・垂直などの前に確認する）
         self.sec_angle_ref = "horiz"  # 断面図の角度の基準：horiz=水平から反時計回り / zenith=Z軸（天頂）から時計回り
         self.sec_scale = 200.0        # 断面図の作図縮尺（横）
-        self.angle_ref = "grid"       # grid=方位角(座標北から時計回り, 既定) / drawing=図面X軸から反時計回り
+        self.angle_ref = "grid"       # grid=方位角(座標北から時計回り, 既定) / drawing=図面の横（Y軸）から反時計回り（CADと同じ）
         self.angle_fmt = "dms"        # dms / dec
         self.dist_mode = "plane"      # plane=図面上(座標平面) / paper=用紙上 / earth=地球上(楕円体面)
         self.dist_unit = "m"          # mm / m / km
@@ -171,11 +172,21 @@ class CadContext(object):
         return self.ucs()
 
     def survey_xy(self):
-        return bool(self.s.survey_xy)
+        """座標を X（縦・北）, Y（横・東）の順で読み書きするか（平面図のみ。断面図は 横, 縦）"""
+        return self.space == "plan" and bool(self.s.survey_xy)
 
     # ------------------------------------------------ 図面座標系・角度・距離・座標の表記
     def ucs(self):
-        return float(self.s.ucs_angle or 0.0) if self.space == "plan" else 0.0
+        """図面の横（図面Y軸）の向き（地図の数学角）＝ 水平・Shift刻み・水平寸法・2点長方形の基準。
+        平面図では図面X軸（縦軸, s.ucs_angle）から時計回り90°。断面図では横（0°）"""
+        if self.space != "plan":
+            return 0.0
+        a = self.s.ucs_angle
+        return G.norm_deg((90.0 if a is None else float(a)) - 90.0)
+
+    def xaxis(self):
+        """図面X軸（縦軸）の向き（地図の数学角）"""
+        return G.norm_deg(self.ucs() + 90.0)
 
     def ucs_origin(self):
         o = self.s.ucs_origin if self.space == "plan" else None
@@ -309,7 +320,7 @@ class CadContext(object):
         return plane
 
     def dist_mode_label(self):
-        return {"plane": "図面上", "paper": "用紙上", "earth": "地球上"}.get(self.s.dist_mode, "")
+        return {"plane": "地球上", "paper": "図面上", "earth": "楕円体面上"}.get(self.s.dist_mode, "")
 
     def to_ucs(self, p):
         o = self.ucs_origin()
@@ -334,7 +345,9 @@ class CadContext(object):
                 return ("緯度 %.8f°" + sep + "経度 %.8f°") % (ll.y(), ll.x())
             return "緯度 " + U.fmt_angle(ll.y(), "dms", 3) + sep + "経度 " + U.fmt_angle(ll.x(), "dms", 3)
         if f == "ucs" and self.space == "plan":
-            q = self.to_ucs(p)
+            q = self.to_ucs(p)                       # (図面Y＝横, 図面X＝縦)
+            if self.survey_xy():
+                return ("X=" + nf + sep + "Y=" + nf) % (q[1], q[0])
             return ("x=" + nf + sep + "y=" + nf) % q
         if self.survey_xy():
             return ("X=" + nf + sep + "Y=" + nf) % (p[1], p[0])
@@ -358,8 +371,8 @@ class CadContext(object):
         m = re.fullmatch(r"@\s*(%s)\s*,\s*(%s)" % (num, num), s)
         if m and last is not None:
             a, b = float(m.group(1)), float(m.group(2))
-            if self.s.coord_fmt == "map" and self.survey_xy():
-                a, b = b, a
+            if self.s.coord_fmt in ("map", "ucs") and self.survey_xy():
+                a, b = b, a                           # X（北・縦）, Y（東・横）の順 → (横, 縦)
             d = G.rotate_pts([(a, b)], (0, 0), self.ucs() if self.ref() == "drawing" else 0.0)[0]
             return "point", (last[0] + d[0], last[1] + d[1])
         m = re.fullmatch(r"<\s*(.+)", s)
@@ -385,6 +398,8 @@ class CadContext(object):
             except ValueError:
                 return None
             if f == "ucs":
+                if self.survey_xy():                 # X（縦）, Y（横）の順
+                    a, b = b, a
                 return "point", self.from_ucs((a, b))
             if self.survey_xy():
                 a, b = b, a
@@ -481,8 +496,25 @@ class CadContext(object):
         self._rec(("added", self.store.layers[k], fids))
         return fids
 
-    def add_lines_bulk(self, lines, kind="line", layer=None, params=None):
+    def layer_style(self, name):
+        """覚えている CAD レイヤのスタイル（色・線種・線幅）。無ければ None"""
+        if not name:
+            return None
+        try:
+            from qgis.core import QgsProject
+            v, ok = QgsProject.instance().readEntry("fg_cad_studio", "layer_styles", "")
+            d = json.loads(v) if v else {}
+            st = d.get(name) if isinstance(d, dict) else None
+            return st if isinstance(st, dict) else None
+        except Exception:
+            return None
+
+    def add_lines_bulk(self, lines, kind="line", layer=None, params=None, style=None):
         attrs = self._style(layer)
+        if style:                                    # その CAD レイヤのスタイルで描く（模様など）
+            for k in ("color", "linetype", "width"):
+                if style.get(k) is not None:
+                    attrs[k] = float(style[k]) if k == "width" else style[k]
         attrs["kind"] = kind
         if params is not None:
             attrs["params"] = json.dumps(params, ensure_ascii=False)
@@ -493,9 +525,9 @@ class CadContext(object):
         self._rec(("added", self.store.layers["line"], fids))
         return fids
 
-    # ------------------------------------------------ 面（色塗り・ハッチ着色）と範囲
+    # ------------------------------------------------ 面（塗りつぶし・ハッチ着色）と範囲
     def add_fill(self, rings, kind="solid", color=None, params=None, layer=None, width=None):
-        """rings（外周＋穴）の面を作る。kind: solid（色塗り）/ hatch（ハッチ着色）"""
+        """rings（外周＋穴）の面を作る。kind: solid（塗りつぶし）/ hatch（ハッチ着色）"""
         if "fill" not in self.store.layers:
             raise ValueError("この作図データには面を入れられません（古い形式）")
         rings = [r if tuple(r[0]) == tuple(r[-1]) else list(r) + [r[0]] for r in rings if len(r) >= 3]
@@ -672,7 +704,7 @@ class CadContext(object):
                         a2 = dict(attrs)
                         a2.update(na)
                         a2.pop("fid", None)
-                        for fld in ("grp", "src"):          # 複写したものは別のまとまり・別の取り込み扱い
+                        for fld in ("grp", "src"):          # 複写したものは別のグループ・別の取り込み扱い
                             og = a2.get(fld)
                             if og and not (hasattr(og, "isNull") and og.isNull()):
                                 nv = grp_map.setdefault((id(t), fld, og), uuid.uuid4().hex[:10])

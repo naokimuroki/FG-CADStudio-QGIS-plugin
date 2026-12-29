@@ -38,7 +38,7 @@ class FgCadStudio(object):
         self._setting_crs = False
         self._crs_warn_open = False
         self._dxf_hinted = set()
-        self.section_batches = []        # 作った断面のまとまり [(説明, [断面ID])]（「元に戻す」用）
+        self.section_batches = []        # 作った断面のグループ [(説明, [断面ID])]（「元に戻す」用）
         self._crs_declined = None      # 座標系を合わせるのを断られたときの、プロジェクトの座標系
 
     # ------------------------------------------------ GUI
@@ -469,7 +469,8 @@ class FgCadStudio(object):
         s.text_mm = float(q.value(S + "text_mm", s.text_mm))
         s.scale = float(q.value(S + "scale", s.scale))
         s.angle_step = float(q.value(S + "angle_step", s.angle_step))
-        s.survey_xy = str(q.value(S + "survey_xy", "false")).lower() == "true"
+        # v0.1.39：測量座標が初期値。数学座標（x横, y縦）はチェックで入れ替える（新しいキー math_xy）
+        s.survey_xy = str(q.value(S + "math_xy", "false")).lower() != "true"
         try:
             s.params = json.loads(q.value(S + "params", "{}") or "{}")
         except Exception:
@@ -507,7 +508,7 @@ class FgCadStudio(object):
         s = self.settings
         for k in ("layer", "color", "linetype", "width", "text_mm", "scale", "angle_step"):
             q.setValue(S + k, getattr(s, k))
-        q.setValue(S + "survey_xy", "true" if s.survey_xy else "false")
+        q.setValue(S + "math_xy", "false" if s.survey_xy else "true")
         for k in ("angle_fmt", "dist_mode", "dist_unit", "coord_fmt", "dist_prec", "grid_step", "ang_prec_dms",
                   "ang_prec_dec"):
             q.setValue(S + k, getattr(s, k))
@@ -522,6 +523,7 @@ class FgCadStudio(object):
         prj.writeEntry("fg_cad_studio", "ucs_angle", "%.12f" % float(s.ucs_angle or 0.0))
         prj.writeEntry("fg_cad_studio", "ucs_origin", "" if not s.ucs_origin else "%.6f,%.6f" % tuple(s.ucs_origin))
         prj.writeEntry("fg_cad_studio", "ucs_set", "1" if s.ucs_set else "0")
+        prj.writeEntry("fg_cad_studio", "ucs_ver", "2")      # 2: 図面X軸＝縦軸（北から時計回りで表示）
         try:
             q.setValue(S + "params", json.dumps(s.params, ensure_ascii=False, default=str))
         except Exception:
@@ -529,12 +531,19 @@ class FgCadStudio(object):
 
     def _load_ucs(self):
         prj = QgsProject.instance()
-        a, ok = prj.readEntry("fg_cad_studio", "ucs_angle", "0")
+        a, ok = prj.readEntry("fg_cad_studio", "ucs_angle", "")
         o, ok2 = prj.readEntry("fg_cad_studio", "ucs_origin", "")
+        ver, okv = prj.readEntry("fg_cad_studio", "ucs_ver", "")
         try:
-            self.settings.ucs_angle = float(a)
+            self.settings.ucs_angle = float(a) if a != "" else 90.0
         except ValueError:
-            self.settings.ucs_angle = 0.0
+            self.settings.ucs_angle = 90.0
+        if a != "" and ver != "2":
+            # 以前の版の図面X軸は「横」の軸（東から反時計回り）→ 縦の軸（そこから反時計回り90°）に直す
+            self.settings.ucs_angle = (self.settings.ucs_angle + 90.0) % 360.0
+            old_a = float(a) if a else 0.0
+        else:
+            old_a = None
         try:
             self.settings.ucs_origin = [float(v) for v in o.split(",")] if o else None
         except ValueError:
@@ -543,7 +552,7 @@ class FgCadStudio(object):
         if f:
             self.settings.ucs_set = f == "1"
         else:   # 以前の版で向きを決めていたプロジェクト
-            self.settings.ucs_set = bool(abs(self.settings.ucs_angle) > 1e-12 or self.settings.ucs_origin)
+            self.settings.ucs_set = bool((old_a is not None and abs(old_a) > 1e-12) or self.settings.ucs_origin)
 
     # ------------------------------------------------ CADレイヤごとのスタイル（プロジェクトに保存）
     def layer_styles(self):
@@ -610,7 +619,7 @@ class FgCadStudio(object):
             cv.scene().removeItem(rb)
         self._ucs_rb = []
         s = self.settings
-        if abs(float(s.ucs_angle or 0.0)) < 1e-12 and not s.ucs_origin:
+        if not s.ucs_set and not s.ucs_origin:
             return
         mupp = cv.mapUnitsPerPixel()
         L = 48 * mupp
@@ -619,8 +628,9 @@ class FgCadStudio(object):
         else:
             e = cv.extent()
             o = (e.xMinimum() + 70 * mupp, e.yMinimum() + 70 * mupp)
-        a = float(s.ucs_angle or 0.0)
-        for ang, col, lab in ((a, "#d62728", "X"), (a + 90, "#2e7d32", "Y")):
+        a = float(s.ucs_angle if s.ucs_angle is not None else 90.0)
+        # 図面X軸＝縦軸（赤）、図面Y軸＝X軸から時計回り90°（緑）
+        for ang, col, lab in ((a, "#d62728", "X"), (a - 90, "#2e7d32", "Y")):
             rb = QgsRubberBand(cv, CP.GT_LINE)
             rb.setColor(QColor(col))
             rb.setWidth(3)
@@ -796,7 +806,7 @@ class FgCadStudio(object):
         self.msg(msg)
         return msg
 
-    # ------------------------------------------------ 入れ物（作図データ・取り込みデータ）
+    # ------------------------------------------------ データ単位（作図データ・取込データ）
     def _section_of_import(self, st):
         for sid, lst in self.sections.imp_stores.items():
             if st in lst:
@@ -804,7 +814,7 @@ class FgCadStudio(object):
         return None
 
     def _forget_layers(self, layers):
-        """消す入れ物のレイヤを参照している「ひとつ戻す／進む」の記録を捨てる"""
+        """消すデータ単位のレイヤを参照している「ひとつ戻す／進む」の記録を捨てる"""
         ids = set(id(l) for l in layers)
         stores = list(self._alive_stores()) + list(self.sections.stores.values())
         for lst in self.sections.imp_stores.values():
@@ -820,7 +830,7 @@ class FgCadStudio(object):
                 stack[:] = new
 
     def remove_container(self, ctx, st):
-        """取り込みデータを入れ物（ファイル）ごと削除"""
+        """取込データをデータ単位（ファイル）ごと削除"""
         self._forget_layers(list(st.layers.values()))
         sd = self._section_of_import(st)
         if sd is not None:
@@ -849,9 +859,9 @@ class FgCadStudio(object):
         st.group_path = list(st.group_path[:-1]) + [title]
 
     def move_container(self, ctx, src, dest, prefix="", skip=()):
-        """取り込みデータの地物を作図データ dest へ移し、取り込みデータを削除する → 移した件数。
+        """取込データの地物を作図データ dest へ移し、取込データを削除する → 移した件数。
         CADレイヤ名の頭に prefix を付ける。skip のCADレイヤは移さない。
-        取り込み1回分のまとまり（src）は残すので、移したあとも「取り込んだデータごと」で選べる"""
+        取り込み1回分のグループ（src）は残すので、移したあとも「データ単位」で選べる"""
         import uuid
         from .layer_table import all_features
         tag = "%s|%s" % (uuid.uuid4().hex[:10], src.title)
@@ -952,7 +962,7 @@ class FgCadStudio(object):
         self.iface.mapCanvas().setFocus()
 
     def remember_batch(self, sds, label):
-        """作った断面のまとまりを覚える（「元に戻す」で消せるように）"""
+        """作った断面のグループを覚える（「元に戻す」で消せるように）"""
         ids = [sd.id for sd in sds if sd is not None]
         if ids:
             self.section_batches.append((label, ids))
@@ -1011,7 +1021,7 @@ class FgCadStudio(object):
         # 横断面の名前の頭（例「A測線_No.」→ A測線_No.0, A測線_No.1 …）。空なら「中心線n_No.」
         head = (self.settings.params.get("cross_batch", {}).get("prefix") or "").strip() or ("中心線%d_No." % n_long)
         head = head.replace("{n}", str(n_long))
-        base = re.sub(r"[_\s]*No\.?$", "", head) or head          # 縦断面・まとまりの名前（「_No.」を除いた部分）
+        base = re.sub(r"[_\s]*No\.?$", "", head) or head          # 縦断面・グループの名前（「_No.」を除いた部分）
         made = []
         first = None
         if make_long:

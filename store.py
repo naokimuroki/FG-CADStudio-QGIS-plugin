@@ -37,12 +37,12 @@ KINDS = {"line": ("線", LINE_FIELDS, CP.WKB_LINE),
          "text": ("文字", TEXT_FIELDS, CP.WKB_POINT),
          "line3d": ("3D線", LINE_FIELDS, CP.WKB_LINEZ),
          "point3d": ("3D点", POINT_FIELDS, CP.WKB_POINTZ),
-         "fill": ("面", LINE_FIELDS, CP.WKB_POLY),     # 色塗り・ハッチ着色の面（kind: solid / hatch）
+         "fill": ("面", LINE_FIELDS, CP.WKB_POLY),     # 塗りつぶし・ハッチ着色の面（kind: solid / hatch）
          "poly3d": ("3D面", LINE_FIELDS + [("z_bottom", QVariant.Double), ("z_top", QVariant.Double),
                                           ("ext_h", QVariant.Double)], CP.WKB_POLYZ)}
 # 3D面：断面図の面を、断面線に沿った細い短冊（下端の標高 z_bottom、高さ ext_h だけ押し出し）の集まりで表す。
 # QGIS の標高断面図・3D マップビューで、面として色付きで見える
-KINDS_2D = ("line", "point", "text", "fill")       # 取り込み・断面図の入れ物
+KINDS_2D = ("line", "point", "text", "fill")       # 取り込み・断面図のデータ単位
 
 # CADの文字基準位置(1左下…9右上) → QGISラベルの象限（0=左上…8=右下, 点に対するラベルの位置）
 ANCHOR_QUAD = {1: 2, 2: 1, 3: 0, 4: 5, 5: 4, 6: 3, 7: 8, 8: 7, 9: 6}
@@ -260,7 +260,7 @@ def style_text_layer(lyr):
     lyr.setLabelsEnabled(True)
 
 
-# 面：色塗り（solid）は塗りつぶし（params の alpha で透過）、ハッチ着色（hatch）は平行線（params の angle・dist）
+# 面：塗りつぶし（solid）は塗りつぶし（params の alpha で透過）、ハッチ着色（hatch）は平行線（params の angle・dist）
 FILL_PARAM = "map_get(json_to_map(coalesce(\"params\", '{}')), '%s')"
 FILL_COLOR_EXPR = ("color_rgba(color_part(coalesce(\"color\", '#808080'), 'red'), "
                    "color_part(coalesce(\"color\", '#808080'), 'green'), "
@@ -277,7 +277,7 @@ def style_fill_layer(lyr):
     sl.setStrokeStyle(Qt.NoPen)
     sl.setDataDefinedProperty(CP.SL_FILL_COLOR, QgsProperty.fromExpression(FILL_COLOR_EXPR))
     solid.changeSymbolLayer(0, sl)
-    root.appendChild(QgsRuleBasedRenderer.Rule(solid, 0, 0, "\"kind\" = 'solid'", "色塗り"))
+    root.appendChild(QgsRuleBasedRenderer.Rule(solid, 0, 0, "\"kind\" = 'solid'", "塗りつぶし"))
     hatch = QgsFillSymbol()
     lp = QgsLinePatternFillSymbolLayer()
     lp.setDistanceUnit(CP.RU_MAP)
@@ -546,7 +546,7 @@ class CadStore(object):
 
     def tagging(self, label):
         """取り込み中に追加する地物へ、取り込み元（src＝「取り込みID|説明」）を付ける（with 文で使う）。
-        取り込んだデータを、あとで1つのまとまりとして選択・移動・削除できるようにする"""
+        取り込んだデータを、あとで1つのグループとして選択・移動・削除できるようにする"""
         import uuid
         store = self
 

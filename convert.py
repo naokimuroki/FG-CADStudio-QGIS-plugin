@@ -199,7 +199,7 @@ def _hole_free_parts(g):
 
 
 def fill_entities(g, attrs, prm, st, f_=None, scale_factor=1.0, rot_deg=0.0):
-    """面 → CAD の要素。ハッチ着色は平行線、色塗りは三角形の塗りつぶし（DXF の SOLID）"""
+    """面 → CAD の要素。ハッチ着色は平行線、塗りつぶしは三角形の塗りつぶし（DXF の SOLID）"""
     from .core.fillgeom import hatch_lines
     f_ = f_ or (lambda p: (p[0], p[1]))
     out = []
@@ -313,7 +313,7 @@ def text_entities(lyr, expr, height, tr=None, request=None, layer_field=None, se
 def extra_to_drawing(items, dest_crs, use_z=False, selected_only=False, text_height=2.5, keep_attrs=False, dw=None,
                      rank=None):
     """書き出しで統合するデータ → Drawing
-    items: [dict(layer=QgsVectorLayer, cad=bool, name=("keep"|"layer"|"field"|"drawing", 値), text=None|式, store=入れ物)]
+    items: [dict(layer=QgsVectorLayer, cad=bool, name=("keep"|"layer"|"field"|"drawing", 値), text=None|式, store=データ単位)]
     rank: (item, 元のCADレイヤ名) → 表示順の順位（小さいほど手前）。渡すと、下のものから先に書く（手前のものほど後）"""
     dw = dw or Drawing()
     pend = []                      # (順位, 通し番号, 要素)

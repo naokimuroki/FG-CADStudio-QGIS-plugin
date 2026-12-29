@@ -294,11 +294,11 @@ def export_layout(layout, path, fmt, include_labels=True, dxf_real=False, page_b
     info = []
     for i, m in enumerate(maps):
         ents, tr, box = map_item_entities(m, layout, include_labels)
-        if fmt != 0:      # SFC/P21 は塗りつぶしができないので、色塗りは密なハッチ線にする
+        if fmt != 0:      # SFC/P21 は塗りつぶしができないので、塗りつぶしは密なハッチ線にする
             from .core.fillgeom import fills_to_lines, DENSE_MM
             ents, n_fill = fills_to_lines(ents, DENSE_MM * m.scale() / 1000.0)
             if n_fill:
-                info.append("色塗り %d 面をハッチ線で出力" % n_fill)
+                info.append("塗りつぶし %d 面をハッチ線で出力" % n_fill)
         a, b, c, d, e, f = tr.p
         k = math.sqrt(abs(a * e - b * d))
         rot = math.degrees(math.atan2(d, a))

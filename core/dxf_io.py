@@ -868,7 +868,7 @@ def _common(w, e):
 
 def _write_entity(w, e, seg_deg):
     k = e.kind
-    if k == "fill":           # 色塗りの面 → 三角形の SOLID
+    if k == "fill":           # 塗りつぶしの面 → 三角形の SOLID
         from .fillgeom import triangulate
         for part in (e.attrs.get("parts") or [e.pts]):
             for tri in triangulate(part):

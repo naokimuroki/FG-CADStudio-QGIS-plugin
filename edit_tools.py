@@ -3,7 +3,7 @@
 FG CAD Studio - 選択・削除・頂点の移動・文字の書き換え・レイヤとスタイルの変更
 
 QGIS のレイヤパネルでどのレイヤを選んでいるかに関係なく、作図データ（線・点・文字・3D線）の中から
-クリックしたものを扱う。寸法・計測記入など、1回の作図でできた線・矢印・文字は「ひとまとまり」
+クリックしたものを扱う。寸法・計測記入など、1回の作図でできた線・矢印・文字は「1つのグループ」
 （属性 grp が同じ）として一緒に選べる。
 
 選択は QGIS の選択と同じものを使うので、QGIS 標準の選択・削除ボタンと混ぜて使っても食い違わない。
@@ -57,7 +57,7 @@ def feature_shape(lyr, f):
 # ---------------------------------------------------------------- 拾う
 def pick_candidates(store, canvas, pt, tol_px=8):
     """クリック位置の近くにある地物を近い順に → [(点数, レイヤ, 地物)]（重なった線を順に選ぶため）。
-    面（色塗り・ハッチ着色）は外周の近くで拾い、内側をクリックしたときは線・点・文字より後にする"""
+    面（塗りつぶし・ハッチ着色）は外周の近くで拾い、内側をクリックしたときは線・点・文字より後にする"""
     tol = tol_px * canvas.mapUnitsPerPixel()
     pg = QgsGeometry.fromPointXY(QgsPointXY(pt[0], pt[1]))
     out = []
@@ -97,7 +97,7 @@ KIND_JA = {"line": "線", "line3d": "3D線", "point": "点", "point3d": "3D点",
 
 
 def describe(lyr, f, ctx=None):
-    """「線（CADレイヤ「外形」・取り込み：図面A）」のような説明"""
+    """「線（CADレイヤ「外形」・取込：図面A）」のような説明"""
     kind = lyr.customProperty("fgcad/kind")
     nm = f["cad_layer"] if lyr.fields().indexOf("cad_layer") >= 0 else None
     where = ""
@@ -108,10 +108,10 @@ def describe(lyr, f, ctx=None):
             for st in ctx.edit_stores():
                 if lyr in st.layers.values():
                     title = st.title
-        where = "・取り込み：%s" % title
+        where = "・取込：%s" % title
     k = KIND_JA.get(kind, "?")
     if kind == "fill":
-        k = "面（色塗り）" if f["kind"] == "solid" else "面（ハッチ着色）"
+        k = "面（塗りつぶし）" if f["kind"] == "solid" else "面（ハッチ着色）"
     return "%s（CADレイヤ「%s」%s）" % (k, nm if nm not in (None, "") else "0", where)
 
 
@@ -143,7 +143,7 @@ def _val(v):
 
 
 def group_members(store, grp, field="grp"):
-    """同じまとまり（grp）・同じ取り込み（src）の地物 {レイヤ: [fid]}"""
+    """同じグループ（grp）・同じ取り込み（src）の地物 {レイヤ: [fid]}"""
     out = {}
     if not grp:
         return out
@@ -190,23 +190,57 @@ def _sheet_members(store, lyr, f):
     return out
 
 
-UNITS = ["作図のまとまり（寸法・注記など）", "1つずつ", "取り込んだデータごと"]
+# 選択の単位（小さい順）
+UNITS = ["地物1つ", "作図単位", "CADレイヤ単位", "データ単位"]
+UNIT_DEFAULT = "作図単位"
 
 
 def unit_of(v):
-    """選ぶ単位：True/まとまり → "grp"、False/1つずつ → "one"、取り込み → "src" """
+    """単位：True/グループ → "grp"、False/1つずつ → "one"、CADレイヤ → "lay"、取り込み → "src" """
     if v is True or v is None:
         return "grp"
     if v is False:
         return "one"
     v = str(v)
-    return "src" if v.startswith("取り込") else ("one" if v.startswith("1つ") else "grp")
+    if v.startswith("取り込") or v.startswith("データ単位"):
+        return "src"
+    if v.startswith("CADレイヤ"):
+        return "lay"
+    if v.startswith("1つ") or v.startswith("地物"):
+        return "one"
+    return "grp"
+
+
+def layer_members(store, lyr, f):
+    """同じデータ単位（同じファイル）の、同じ CAD レイヤの地物 {レイヤ: [fid]}（線・点・文字・面をまたぐ）"""
+    if lyr.fields().indexOf("cad_layer") < 0:
+        return {}
+    nm = _val(f["cad_layer"])
+    nm = "0" if nm in (None, "") else str(nm)
+    gp = lyr.customProperty("fgcad/gpkg")
+    if nm == "0":
+        expr = "(\"cad_layer\" IS NULL OR \"cad_layer\" = '' OR \"cad_layer\" = '0')"
+    else:
+        expr = "\"cad_layer\" = '%s'" % nm.replace("'", "''")
+    out = {}
+    for l2 in store.all_layers():
+        if l2.customProperty("fgcad/gpkg") != gp or l2.fields().indexOf("cad_layer") < 0:
+            continue
+        ids = [x.id() for x in l2.getFeatures(QgsFeatureRequest().setFilterExpression(expr).setFlags(CP.FR_NOGEOM))]
+        if ids:
+            out[l2] = ids
+    return out
 
 
 def expand(store, lyr, f, use_group=True):
-    """クリックした地物 → まとまりごと {レイヤ: [fid]}
-    use_group: True/"grp"＝作図のまとまり、False/"one"＝1つずつ、"src"＝取り込んだデータごと"""
-    unit = use_group if use_group in ("grp", "one", "src") else ("grp" if use_group else "one")
+    """クリックした地物 → 単位ごとに {レイヤ: [fid]}
+    use_group: True/"grp"＝作図単位、False/"one"＝地物1つ、"lay"＝CADレイヤ単位、"src"＝データ単位"""
+    unit = use_group if use_group in ("grp", "one", "src", "lay") else ("grp" if use_group else "one")
+    if unit == "one":
+        return {lyr: [f.id()]}
+    if unit == "lay":
+        m = layer_members(store, lyr, f)
+        return m or {lyr: [f.id()]}
     if unit == "src":
         src = _val(f["src"]) if lyr.fields().indexOf("src") >= 0 else None
         if src:
@@ -229,7 +263,7 @@ def expand(store, lyr, f, use_group=True):
     grp = _val(f["grp"]) if unit == "grp" and lyr.fields().indexOf("grp") >= 0 else None
     m = group_members(store, grp) if grp else {}
     if not m and unit == "grp":
-        m = _sheet_members(store, lyr, f)        # 以前の版の方眼紙（まとまりの印が無い）も1枚ごとに
+        m = _sheet_members(store, lyr, f)        # 以前の版の方眼紙（グループの印が無い）も1枚ごとに
     if not m:
         m = {lyr: [f.id()]}
     return m
@@ -237,7 +271,7 @@ def expand(store, lyr, f, use_group=True):
 
 SHAPES = ["長方形（ドラッグ）", "多角形（クリック、右クリックで確定）", "フリーハンド（ドラッグで囲む）",
           "円（中心から半径をドラッグ）"]
-HIT_MODES = ["掛かったもの（一部でも入る）", "囲んだもの（全部入る）"]
+HIT_MODES = ["一部でも掛かった地物を選択", "全てを囲んだ地物を選択"]
 
 
 def shape_of(v):
@@ -359,7 +393,7 @@ class EditTool(QgsMapTool):
         return shape_of(self.ctx.param("shape")) if self.mode == "select" else "rect"
 
     def _crossing(self):
-        return not str(self.ctx.param("hit") or "").startswith("囲んだ")
+        return "囲ん" not in str(self.ctx.param("hit") or "")      # 新旧どちらの名前でも
 
     def _draw_lasso(self, pts, closed=True, color="#2e9c5a"):
         b = self._band(True, color, dashed=self._crossing())
@@ -378,8 +412,7 @@ class EditTool(QgsMapTool):
         if rg.isEmpty() or rg.area() <= 0:
             return False
         sel = in_geom(self.view, rg, self._crossing())
-        if self._group_on():
-            sel = self._expand_all(sel)
+        sel = self._expand_all(sel)
         set_selection(self.view, sel, "add" if shift else "set")
         return True
 
@@ -462,7 +495,7 @@ class EditTool(QgsMapTool):
             self._draw_lasso(self.lasso)
             self.drag = ("freehand",)
             self.status("フリーハンドで囲んで選択（%s）。離すと選びます" %
-                        ("掛かったもの" if self._crossing() else "囲んだもの"))
+                        ("一部でも掛かった地物" if self._crossing() else "全てを囲んだ地物"))
             return
         if sh == "radius":
             c = self.press[1]
@@ -471,7 +504,7 @@ class EditTool(QgsMapTool):
             self.drag = ("radius", c, r)
             self.status("円で選択：半径 %s（%s）。離すと選びます" %
                         (self.ctx.fmt_len_value(r) if hasattr(self.ctx, "fmt_len_value") else "%.3f" % r,
-                         "掛かったもの" if self._crossing() else "囲んだもの"))
+                         "一部でも掛かった地物" if self._crossing() else "全てを囲んだ地物"))
             return
         if sh == "polygon":
             return
@@ -482,7 +515,7 @@ class EditTool(QgsMapTool):
             b.addPoint(QgsPointXY(q[0], q[1]), True)
         self.drag = (a, p, crossing)
         self.status("%s選択（%s）" % ("交差" if crossing else "窓",
-                                    "少しでも掛かったもの" if crossing else "完全に囲んだもの"))
+                                    "一部でも掛かった地物" if crossing else "全てを囲んだ地物"))
 
     def canvasReleaseEvent(self, e):
         if e.button() == Qt.RightButton:
@@ -517,8 +550,7 @@ class EditTool(QgsMapTool):
                     a, b, crossing = self.drag
                     rect = QgsRectangle(QgsPointXY(*a), QgsPointXY(*b))
                     sel = in_rect(self.view, rect, crossing)
-                    if self._group_on():
-                        sel = self._expand_all(sel)
+                    sel = self._expand_all(sel)
                     set_selection(self.view, sel, "add" if shift else "set")
                 else:
                     self._click_select(p, shift)
@@ -595,10 +627,14 @@ class EditTool(QgsMapTool):
 
     # ---- 選択
     def _expand_all(self, sel):
+        """範囲で選んだものを、選択の単位に広げる（地物1つならそのまま）"""
+        unit = self._group_on()
+        if unit == "one":
+            return sel
         out = {}
         for lyr, ids in sel.items():
             for f in lyr.getFeatures(QgsFeatureRequest().setFilterFids(ids).setFlags(CP.FR_NOGEOM)):
-                for l2, ids2 in expand(self.view, lyr, f, True).items():
+                for l2, ids2 in expand(self.view, lyr, f, unit).items():
                     out.setdefault(l2, set()).update(ids2)
         return {k: list(v) for k, v in out.items()}
 

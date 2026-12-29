@@ -114,19 +114,25 @@ SHORT_LABELS = {
     "fillet": "フィレット", "chamfer": "面取り", "trim": "トリム", "extend": "延長", "break": "分割",
     "move": "移動", "copy": "複写", "rotate": "回転", "mirror": "鏡像", "scale": "拡大縮小",
     "array_rect": "矩形配列", "array_polar": "円形配列",
-    "hatch": "地質模様", "hatch_user": "ユーザ取込み", "fill_solid": "色塗り", "fill_hatch": "ハッチ着色",
+    "hatch": "地質模様", "hatch_user": "ユーザシンボル", "fill_solid": "塗りつぶし", "fill_hatch": "ハッチ着色",
     "slope_line": "勾配線", "grade_line": "等勾配線",
     "sel_pick": "選択", "sel_erase": "クリックで削除", "sel_vertex": "頂点を動かす", "sel_vdel": "頂点を削除", "sel_vadd": "頂点を追加", "sel_text": "文字の書換え",
     "sel_style": "スタイル変更",
 }
 
 
+
+def ucs_azimuth(s):
+    """図面X軸（縦軸）の向きを、地図の北から時計回りの角度で（0〜360）"""
+    a = getattr(s, "ucs_angle", None)
+    return G.norm_deg(90.0 - (90.0 if a is None else float(a)))
+
 class DrawWidget(QWidget):
     """作図パレット（地図用・断面用で共用）"""
 
     def __init__(self, plugin, parent, canvas_getter, ctx_getter, space="plan", external_common=False):
         """external_common=True：「基本設定」「作図補助」をこの中に置かず、units_page / aid_page として
-        パネルの上のタブに出す（平面図パネル）。CADレイヤだけを下段に常に表示する"""
+        パネルの上のタブに出す（平面図パネル。CADレイヤもタブ）"""
         super(DrawWidget, self).__init__(parent)
         self.plugin = plugin
         self.external_common = external_common
@@ -254,10 +260,28 @@ class DrawWidget(QWidget):
         self.ang_ed.setPlaceholderText("固定しない")
         self.ang_ed.textChanged.connect(self._lock_changed)
         self.input_ed = QLineEdit()
-        self.input_ed.setPlaceholderText("座標入力 Enter: 100,200 / @10,5 / @25<30°15′ / 25 / <30 / 36°30′15″,136°45′10″")
+        self.input_ed.setPlaceholderText("Enter で確定：100,200 / @10,5 / @25<30°15′ / 25 / <30 / 36°30′15″,136°45′10″")
         self.input_ed.returnPressed.connect(self._input)
         gi.addWidget(self.input_ed, 0, 0, 1, 4)
-        tl.addLayout(gi)
+        # ほかの設定と同じく、緑の小見出し・薄黄色の囲みに入れる
+        self.input_box = QGroupBox("座標入力")
+        self.input_box.setLayout(gi)
+        gi.setContentsMargins(4, 2, 4, 4)
+        tl.addWidget(self.input_box)
+        # 距離・角度を指定（作図中に使うので座標入力のすぐ下。空欄なら固定しない）
+        self.lock_box = QGroupBox("距離・角度を指定")
+        gl_ = QGridLayout(self.lock_box)
+        gl_.setContentsMargins(4, 2, 4, 4)
+        gl_.setHorizontalSpacing(4)
+        gl_.addWidget(QLabel("距離"), 0, 0)
+        gl_.addWidget(self.dist_ed, 0, 1)
+        gl_.addWidget(QLabel("角度"), 0, 2)
+        gl_.addWidget(self.ang_ed, 0, 3)
+        gl_.setColumnStretch(1, 1)
+        gl_.setColumnStretch(3, 1)
+        self.dist_ed.setToolTip("線の長さを固定（単位は基本設定タブの距離の設定。空欄なら固定しない）")
+        self.ang_ed.setToolTip("線の向きを固定（角度の基準・表記は基本設定タブの設定。空欄なら固定しない）")
+        tl.addWidget(self.lock_box)
 
         # 選択・選択解除・ひとつ戻す・ひとつ進む・選択削除（QGIS 標準のアイコン）
         h3 = QHBoxLayout()
@@ -286,7 +310,7 @@ class DrawWidget(QWidget):
         _tb("ひとつ進む", "/mActionRedo.svg", "ひとつ進む（戻しすぎたときにやり直す）", self.redo)
         self.b_del = _tb("選択削除", "/mActionDeleteSelected.svg",
                          "選択中の作図データ（線・点・文字。レイヤを問わない）を削除", self.delete_selected)
-        # ツールのボタンの並びのすぐ下に置き、その下にツールの設定（選ぶ単位など）を出す
+        # ツールのボタンの並びのすぐ下に置き、その下にツールの設定（単位など）を出す
         tl.insertLayout(tl.indexOf(self.param_box), h3)
         self.status_lbl = QLabel("")
         self.status_lbl.setWordWrap(True)
@@ -306,7 +330,7 @@ class DrawWidget(QWidget):
         bot_sa.setWidget(bot)
 
         # ---- スタイル
-        gb = QGroupBox("書き込むCADレイヤとスタイル")
+        gb = QGroupBox("現在選択中（作業中）のCADレイヤ")
         f = QGridLayout(gb)
         f.setContentsMargins(4, 2, 4, 2)
         f.setHorizontalSpacing(4)
@@ -316,7 +340,7 @@ class DrawWidget(QWidget):
         self.layer_cb.addItems(["0", "外形線", "中心線", "寸法線", "文字", "地形", "構造物", "補助線"])
         self.layer_cb.setEditText(self.s.layer)
         self.layer_cb.editTextChanged.connect(self._layer_switched)
-        self.layer_cb.setToolTip("書き込む CADレイヤの名前（新しい名前を入力するとCADレイヤが増えます）")
+        self.layer_cb.setToolTip("作図に使う CADレイヤの名前（新しい名前を入力するとCADレイヤが増えます）")
         self.color_btn = QgsColorButton()
         self.color_btn.setColor(QColor(self.s.color))
         self.color_btn.colorChanged.connect(self._style_changed)
@@ -376,10 +400,14 @@ class DrawWidget(QWidget):
         hs.setContentsMargins(4, 0, 4, 0)
         self.step_sp = _dbl(self.s.angle_step, 0.1, 180, 1)
         self.step_sp.valueChanged.connect(self._style_changed)
+        self.step_sp.valueChanged.connect(self._step_sync)
         hs.addWidget(QLabel("Shift刻み°"))
         hs.addWidget(self.step_sp)
-        self.survey_chk = QCheckBox("測量座標(X北,Y東)")
-        self.survey_chk.setChecked(self.s.survey_xy)
+        # 初期値は測量座標（X北, Y東）。数学座標がよいときだけチェックして XY を入れ替える
+        self.survey_chk = QCheckBox("数学座標(x東,y北)")
+        self.survey_chk.setToolTip("初期値は測量座標（X＝北・縦, Y＝東・横 の順）です。\n"
+                                   "数学座標（x＝東・横, y＝北・縦 の順）で入力・表示したいときにチェックします。")
+        self.survey_chk.setChecked(not self.s.survey_xy)
         self.survey_chk.toggled.connect(self._style_changed)
         hs.addWidget(self.survey_chk)
         if space != "plan":
@@ -396,18 +424,11 @@ class DrawWidget(QWidget):
         self.layer_tbl = CadLayerTable(self)
         lv.addWidget(self.layer_tbl, 1)
         self.common_tabs.addTab(lw, "CADレイヤ")
-        # ③ 作図補助（起動時はオフ）。距離・角度の固定もここ
+        # ③ 作図補助（起動時はオフ）。距離・角度の指定は作図タブの「距離・角度を指定」へ
         self.aid = QWidget()
         av = QVBoxLayout(self.aid)
         av.setContentsMargins(0, 0, 0, 0)
         av.setSpacing(2)
-        hl = QHBoxLayout()
-        hl.setContentsMargins(4, 2, 4, 0)
-        hl.addWidget(QLabel("距離固定"))
-        hl.addWidget(self.dist_ed, 1)
-        hl.addWidget(QLabel("角度固定"))
-        hl.addWidget(self.ang_ed, 1)
-        av.addLayout(hl)
         aid_in = QWidget()
         self._build_aid(aid_in)
         av.addWidget(aid_in)
@@ -426,19 +447,17 @@ class DrawWidget(QWidget):
             self.aid_page = self.aid
             bot_sa.hide()
         elif external_common:
-            # 平面図パネル：基本設定・作図補助はパネル上のタブへ。CADレイヤは下段に常に表示
-            self.common_tabs.removeTab(2)
-            self.common_tabs.removeTab(0)
-            self.common_tabs.removeTab(0)
-            uw.setParent(None)
-            self.aid.setParent(None)
-            uw.show()                # setParent(None) で隠れたままになるのを防ぐ（基本設定が空になる不具合）
-            self.aid.show()
+            # 平面図パネル：基本設定・CADレイヤ・作図補助はパネル上のタブへ（断面図ウィンドウと同じ）。
+            # 平面図タブは作図ツールだけにして、下段は出さない
+            while self.common_tabs.count():
+                self.common_tabs.removeTab(0)
+            for wdg in (uw, lw, self.aid):
+                wdg.setParent(None)
+                wdg.show()           # setParent(None) で隠れたままになるのを防ぐ（基本設定が空になる不具合）
             self.common_tabs.deleteLater()
             self.common_tabs = None
-            lay.addWidget(lw, 1)
-            lw.show()
             self.aid_page = self.aid
+            bot_sa.hide()
         else:
             self.common_tabs.addTab(self.aid, "作図補助")
             self.aid_page = self.aid
@@ -512,10 +531,18 @@ class DrawWidget(QWidget):
             g.addWidget(b, r, c)
         row = 2
         h = QHBoxLayout()
-        h.addWidget(QLabel("グリッド間隔"))
+        h.addWidget(QLabel("グリッド間隔（m）"))
+        # 吸着「グリッド」の見えないマス目の間隔（図面X軸・原点に合わせて並ぶ）
         self.grid_sp = _dbl(1.0, 0.001, 1e6, 3)
         self.grid_sp.valueChanged.connect(self._aid_changed)
         h.addWidget(self.grid_sp)
+        h.addSpacing(12)
+        # Shift の角度刻みは、基本設定タブと作図補助タブのどちらからでも変えられる（同じ設定）
+        h.addWidget(QLabel("Shift刻み°"))
+        self.step_sp2 = _dbl(self.s.angle_step, 0.1, 180, 1)
+        self.step_sp2.setToolTip("角度刻み・Shift を押したときの刻み角（基本設定タブの「Shift刻み°」と同じ設定）")
+        self.step_sp2.valueChanged.connect(lambda v: self.step_sp.setValue(v))
+        h.addWidget(self.step_sp2)
         h.addStretch(1)
         g.addLayout(h, row, 0, 1, 5)
         for i, (ik, key, text, tip) in enumerate(self.AID_MODES):
@@ -559,7 +586,7 @@ class DrawWidget(QWidget):
             self.aid_btns[k].setEnabled(bool(s.snap_on))
         msg = []
         if s.ortho:
-            msg.append("水平・垂直（図面X軸 %s 基準）" % ("%g°" % float(s.ucs_angle or 0)))
+            msg.append("水平・垂直（図面X軸 北から %g° 基準）" % ucs_azimuth(s))
         if s.polar:
             msg.append("角度刻み %g°" % float(s.angle_step))
         if s.ref_mode in ("par", "perp"):
@@ -582,7 +609,7 @@ class DrawWidget(QWidget):
             return True
         box = QMessageBox(QMessageBox.Information, "図面X軸の向き",
                           "水平・垂直や角度刻みは、図面X軸の向きが基準です。\n"
-                          "まずは、図面X軸の向きを決めてください（今は仮に地図の東を使っています）。", parent=self)
+                          "まずは、図面X軸（縦軸）の向きを決めてください（今は仮に地図の北を使っています）。", parent=self)
         b_view = box.addButton("地図表示に合わせる（上向き＝X軸）", QMessageBox.AcceptRole)
         b_tab = box.addButton("「基本設定」で決める", QMessageBox.ActionRole)
         box.addButton("このまま使う", QMessageBox.RejectRole)
@@ -640,10 +667,10 @@ class DrawWidget(QWidget):
         self.plugin.refresh_aid_widgets(self)
 
     UNIT_CHOICES = {
-        "angle_ref": [("grid", "方位角：座標北から時計回り（基本）"), ("drawing", "図面X軸から反時計回り")],
+        "angle_ref": [("grid", "方位角：座標北から時計回り（基本）"), ("drawing", "図面の横（図面Y軸）から反時計回り（CADと同じ）")],
         "sec_angle_ref": [("horiz", "水平から反時計回り（勾配の角度・基本）"), ("zenith", "Z軸（天頂）から時計回り（天頂角）")],
         "angle_fmt": [("dms", "度分秒"), ("dec", "10進（度）")],
-        "dist_mode": [("plane", "図面上（座標平面上の距離）"), ("paper", "用紙上（作図縮尺で換算）")],
+        "dist_mode": [("plane", "地球上（座標平面上の距離）"), ("paper", "図面上（作図縮尺で換算）")],
         "dist_unit": [("mm", "mm"), ("m", "m"), ("km", "km")],
         "coord_fmt": [("map", "地図座標（m）"), ("ucs", "図面座標（図面X軸・原点基準）"),
                       ("dec", "緯度経度（10進）"), ("dms", "緯度経度（度分秒）")],
@@ -656,7 +683,7 @@ class DrawWidget(QWidget):
         g.setContentsMargins(4, 2, 4, 2)
         g.addWidget(QLabel("図面X軸の向き"), 0, 0)
         self.ucs_ed = QLineEdit()
-        self.ucs_ed.setToolTip("地図の東（+X）から反時計回りの角度。度分秒（例 32°15′20″）か10進で入力")
+        self.ucs_ed.setToolTip("図面X軸（縦軸）の向き。地図の北から時計回りの角度（0° = 北）。度分秒（例 32°15′20″）か10進で入力")
         self.ucs_ed.editingFinished.connect(self._ucs_typed)
         g.addWidget(self.ucs_ed, 0, 1, 1, 2)
         hb = QHBoxLayout()
@@ -700,7 +727,7 @@ class DrawWidget(QWidget):
 
     def _build_prec(self, g, row):
         """文字にする距離・角度の小数点以下の桁（角度は、度分秒なら秒の小数点以下、10進なら度の小数点以下）"""
-        g.addWidget(QLabel("小数点以下"), row, 0)
+        g.addWidget(QLabel("小数点以下の桁数"), row, 0)
         h = QHBoxLayout()
         self.prec_sp = QSpinBox()
         self.prec_sp.setRange(0, 6)
@@ -722,8 +749,8 @@ class DrawWidget(QWidget):
         self.prec_ex = QLabel("")
         self.prec_ex.setObjectName("tip")
         g.addWidget(self.prec_ex, row + 1, 1, 1, 2)
-        self.confirm_chk = QCheckBox("ツールを選ぶたびに、書き込む CAD レイヤを確認する")
-        self.confirm_chk.setToolTip("線・円・寸法・文字・模様・色塗り・方眼紙などのツールを選ぶと、"
+        self.confirm_chk = QCheckBox("作図ツールを操作するたびに、CAD レイヤを確認する")
+        self.confirm_chk.setToolTip("線・円・寸法・文字・模様・塗りつぶし・方眼紙などのツールを選ぶと、"
                                     "記録する CAD レイヤを別ウィンドウで確かめます")
         self.confirm_chk.setChecked(bool(getattr(self.s, "confirm_layer", True)))
         self.confirm_chk.toggled.connect(self._confirm_toggled)
@@ -802,12 +829,13 @@ class DrawWidget(QWidget):
             self.ucs_lbl.setText("鉛直表示倍率がかかっていても、距離・角度は実際の大きさ（倍率を外した値）で表示・入力します。"
                                  "鉛直表示倍率は断面図ウィンドウ上部で変えられます")
         else:
-            self.ucs_ed.setText(U.fmt_angle(float(s.ucs_angle or 0.0), s.angle_fmt, s.ang_prec_dms, s.ang_prec_dec))
+            self.ucs_ed.setText(U.fmt_angle(ucs_azimuth(s), s.angle_fmt, s.ang_prec_dms, s.ang_prec_dec))
             if not s.ucs_set:
-                self.ucs_lbl.setText("<b>図面X軸の向きが未設定です</b>（仮に地図の東を使っています）。"
+                self.ucs_lbl.setText("<b>図面X軸の向きが未設定です</b>（仮に地図の北を使っています）。"
                                      "水平・垂直・角度刻みはこの向きが基準なので、先に決めてください")
             else:
-                self.ucs_lbl.setText("水平・垂直・Shift刻み・水平/垂直寸法はこの向きが基準。原点: %s" % (
+                self.ucs_lbl.setText("図面X軸（縦軸）は北から時計回りの角度。水平・垂直・Shift刻み・水平/垂直寸法はこの軸が基準"
+                                     "（水平＝図面Y軸＝X軸から時計回り90°）。原点: %s" % (
                     "(%.3f, %.3f)" % tuple(o) if o else "地図の原点"))
             self.plugin.update_ucs_marker()
 
@@ -840,7 +868,7 @@ class DrawWidget(QWidget):
     def _ucs_typed(self):
         from .core import units as U
         try:
-            self.s.ucs_angle = U.parse_angle(self.ucs_ed.text()) % 360.0
+            self.s.ucs_angle = G.norm_deg(90.0 - U.parse_angle(self.ucs_ed.text()))   # 北から時計回り → 数学角
             self.s.ucs_set = True
         except ValueError:
             pass
@@ -849,7 +877,7 @@ class DrawWidget(QWidget):
         self.plugin.refresh_unit_widgets(self)
 
     def _ucs_reset(self):
-        self.s.ucs_angle = 0.0
+        self.s.ucs_angle = 90.0                      # 北
         self.s.ucs_origin = None
         self.s.ucs_set = False
         self.plugin.save_settings()
@@ -951,7 +979,8 @@ class DrawWidget(QWidget):
         self.scale_sp.setValue(self.s.scale if self.space == "plan" else self.s.sec_scale)
         self.txt_sp.setValue(self.s.text_mm)
         self.step_sp.setValue(self.s.angle_step)
-        self.survey_chk.setChecked(self.s.survey_xy)
+        self._step_sync(self.s.angle_step)
+        self.survey_chk.setChecked(not self.s.survey_xy)
         if hasattr(self, "unit_cbs"):
             self._units_from_settings()
         for w in (self.layer_cb, self.color_btn, self.width_cb, self.lt_cb, self.scale_sp, self.txt_sp,
@@ -1000,11 +1029,19 @@ class DrawWidget(QWidget):
             s.sec_scale = self.scale_sp.value()
         s.text_mm = self.txt_sp.value()
         s.angle_step = self.step_sp.value()
-        s.survey_xy = self.survey_chk.isChecked()
+        s.survey_xy = not self.survey_chk.isChecked()      # チェック＝数学座標
         self.plugin.set_layer_style(s.layer, s.color, s.linetype, s.width)   # このレイヤのスタイルとして覚える
         self.plugin.save_settings()
         if hasattr(self, "layer_tbl") and self.sender() in (self.color_btn, self.width_cb, self.lt_cb):
             self.layer_tbl.refresh()
+
+    def _step_sync(self, v):
+        """基本設定タブの Shift刻み° → 作図補助タブの Shift刻み°"""
+        sp = getattr(self, "step_sp2", None)
+        if sp is not None and abs(sp.value() - v) > 1e-9:
+            sp.blockSignals(True)
+            sp.setValue(v)
+            sp.blockSignals(False)
 
     def _lock_changed(self, *a):
         from .core import units as U
@@ -1077,7 +1114,7 @@ class DrawWidget(QWidget):
             if not dlg.exec_():
                 for b in self.buttons.values():
                     b.setChecked(False)
-                self.status("ツールを選び直してください（書き込む CAD レイヤの確認で「やめる」を選びました）")
+                self.status("ツールを選び直してください（CAD レイヤの確認で「やめる」を選びました）")
                 return
             dlg.apply(self)
             if hasattr(self, "confirm_chk"):
@@ -1105,7 +1142,7 @@ class DrawWidget(QWidget):
             self.tool = EditTool(cv, ctx, cls.edit_mode, self)
             self.tool.cmd = cmd
             ctx.active_tool = None
-            self.status(cmd.tip)
+            self.status("")                      # 使い方は ⓘ ボタンで見る（パネルに説明文を出さない）
         else:
             self.tool = CadTool(cv, cmd, ctx)
         # ツールが終わったら、そのツールのボタンだけ戻す（次のツールに切り替えたときに、新しいボタンまで戻さない）
@@ -1144,7 +1181,12 @@ class DrawWidget(QWidget):
         vals = self.s.params.setdefault(cmd.key, {})
         for key, label, default, typ, opts in cmd.params:
             v = vals.get(key, default)
-            if typ == "float":
+            if typ == "float" and key == "lw":
+                from .widthspin import WidthSpin          # 線幅：▲▼で標準線幅に沿って動く
+                w = WidthSpin()
+                w.setValue(float(v))
+                w.valueChanged.connect(lambda x, k=key: self._set_param(k, x))
+            elif typ == "float":
                 w = _dbl(float(v), -1e9, 1e9, 4)
                 w.valueChanged.connect(lambda x, k=key: self._set_param(k, x))
             elif typ == "int":
@@ -1191,7 +1233,10 @@ class DrawWidget(QWidget):
     def _set_param(self, key, v):
         if self.cmd is None:
             return
-        self.s.params.setdefault(self.cmd.key, {})[key] = v
+        p = self.s.params.setdefault(self.cmd.key, {})
+        p[key] = v
+        if key == "layer":
+            p.pop("layer_auto", None)        # 手で書いた CAD レイヤ名はそのまま使う（模様の名前に合わせない）
         self.plugin.save_settings()
 
     def undo(self):
@@ -1273,7 +1318,7 @@ class DrawWidget(QWidget):
             cv.setMapTool(self._pan)
 
 
-from .layer_table import CadLayerTable  # noqa: E402  入れ物→CADレイヤの2階層の一覧
+from .layer_table import CadLayerTable  # noqa: E402  データ単位→CADレイヤの2階層の一覧
 
 
 class FgCadPanel(QDockWidget):
@@ -1351,18 +1396,19 @@ class FgCadPanel(QDockWidget):
         bl.addStretch(1)
         tabs.addTab(self._scroll(base), "基本設定")
         tabs.addTab(self._scroll(self._io_tab()), "入出力")
+        tabs.addTab(self.draw.layer_page, "CADレイヤ")     # 現在選択中のCADレイヤ＋CADレイヤ一覧（断面図ウィンドウと同じ）
         tabs.addTab(self.draw, "平面図")
         tabs.addTab(self._scroll(self._section_tab()), "断面図")
         tabs.addTab(self._sheet_tab(), "方眼紙")
         tabs.addTab(self._scroll(self.draw.aid_page), "作図補助")
         try:
-            ti = int(QgsSettings().value(S_PREFIX + "main_tab2", 2))
+            ti = int(QgsSettings().value(S_PREFIX + "main_tab3", 3))       # v0.1.41：CADレイヤタブが増えたのでキーを変える
         except (TypeError, ValueError):
-            ti = 2
+            ti = 3
         if not plugin.settings.ucs_set:
             ti = 0                    # 図面X軸が未設定なら「基本設定」から
         tabs.setCurrentIndex(max(0, min(ti, tabs.count() - 1)))
-        tabs.currentChanged.connect(lambda i: QgsSettings().setValue(S_PREFIX + "main_tab2", int(i)))
+        tabs.currentChanged.connect(lambda i: QgsSettings().setValue(S_PREFIX + "main_tab3", int(i)))
         self.setWidget(w)
         self.update_path()
 
@@ -1505,10 +1551,10 @@ class FgCadPanel(QDockWidget):
         g5.addWidget(self.sec_list)
         h5 = QHBoxLayout()
         h5.setSpacing(3)
-        for t, fn, tip_ in (("元に戻す", self.sec_undo, "直前に作った断面（横断の一括作成ならそのまとまり全部）を消す"),
+        for t, fn, tip_ in (("元に戻す", self.sec_undo, "直前に作った断面（横断の一括作成ならそのグループ全部）を消す"),
                             ("選択を削除", self.sec_delete, "一覧・地図で選んだ断面を削除（Shift・Ctrl で複数選べます）"),
                             ("地図で選ぶ", self.sec_pick, "地図の断面線をクリックして選ぶ（Shift で追加）"),
-                            ("まとまりを選ぶ", self.sec_select_group, "選んだ断面と同じ中心線の横断面・縦断面をまとめて選ぶ")):
+                            ("グループを選ぶ", self.sec_select_group, "選んだ断面と同じ中心線の横断面・縦断面をまとめて選ぶ")):
             b = QPushButton(t)
             b.setObjectName("small")
             b.setToolTip(tip_)
@@ -1521,7 +1567,7 @@ class FgCadPanel(QDockWidget):
         b4.clicked.connect(lambda: self.plugin.open_section_window())
         from .ui_info import with_info
         lay.addWidget(with_info(b4, "断面図ウィンドウでは、左のタブで地図と同じ作図ができます。<br>"
-                                "描いた線・点・色塗りは「QGIS用3D出力」で地図の3D線・3D点・3D面になり、"
+                                "描いた線・点・塗りつぶしは「QGIS用3D出力」で地図の3D線・3D点・3D面になり、"
                                 "「QGIS標高断面図を確認」で QGIS の標高断面図に表示できます。", "断面図ウィンドウ"))
         lay.addStretch(1)
         self.fill_dem()

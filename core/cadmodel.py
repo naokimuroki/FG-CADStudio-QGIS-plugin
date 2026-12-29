@@ -127,7 +127,7 @@ def rgb_to_hex(c):
 
 # ---------------------------------------------------------------- エンティティ
 class Entity(object):
-    """kind: line / circle / arc / ellipse / spline / text / point / fill（色塗りの面。attrs に rings・parts）"""
+    """kind: line / circle / arc / ellipse / spline / text / point / fill（塗りつぶしの面。attrs に rings・parts）"""
 
     __slots__ = ("kind", "pts", "closed", "center", "r", "a0", "a1", "ccw", "rx", "ry", "rot",
                  "text", "height", "angle", "anchor", "font", "marker", "layer", "color",

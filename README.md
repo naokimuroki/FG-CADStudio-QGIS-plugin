@@ -1,4 +1,4 @@
-# FG CAD Studio（QGIS プラグイン）v0.1.35
+# FG CAD Studio（QGIS プラグイン）v0.1.46
 
 > 操作の詳しい説明は **操作マニュアル**（`help/manual.md`、HTML 版は `help/manual.html`。プラグインの「基本設定」→「操作マニュアル」から開けます）を見てください。
 

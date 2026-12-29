@@ -583,7 +583,7 @@ class GeorefDialog(QDialog):
                     lyr = st.layers[kind]
                     ops.append(("deleted", lyr, st.delete(lyr, fids)))
                 st.push_undo(ops)
-                removed = "\n地図のCADレイヤから、変換した地物を削除しました（平面図タブの「元に戻す」で戻せます）。"
+                removed = "\n地図のCADレイヤから、変換した地物を削除しました（平面図タブの「ひとつ戻す」で戻せます）。"
             else:
                 self.canvas.setLayers([])
                 ok = self.plugin.remove_store(st)
