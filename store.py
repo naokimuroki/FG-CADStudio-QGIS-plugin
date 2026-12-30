@@ -31,7 +31,8 @@ POINT_FIELDS = [("cad_layer", QVariant.String), ("color", QVariant.String), ("ma
 TEXT_FIELDS = [("cad_layer", QVariant.String), ("color", QVariant.String), ("text", QVariant.String),
                ("height", QVariant.Double), ("angle", QVariant.Double), ("anchor", QVariant.Int),
                ("font", QVariant.String), ("note", QVariant.String), ("grp", QVariant.String),
-               ("src", QVariant.String)]
+               ("src", QVariant.String), ("bold", QVariant.Int), ("italic", QVariant.Int),
+               ("underline", QVariant.Int)]
 KINDS = {"line": ("線", LINE_FIELDS, CP.WKB_LINE),
          "point": ("点", POINT_FIELDS, CP.WKB_POINT),
          "text": ("文字", TEXT_FIELDS, CP.WKB_POINT),
@@ -182,7 +183,7 @@ def convert_features(lyr, target):
 
 
 # ---------------------------------------------------------------- スタイル
-STYLE_VER = "3"          # 表示のしかたを変えたら上げる（読み込み時に作り直す）
+STYLE_VER = "4"          # 表示のしかたを変えたら上げる（読み込み時に作り直す）
 # 白（CAD の色番号7 などの「前景色」）は、白い地図の上では見えないので黒で表示する（データは白のまま）
 COLOR_EXPR = ("CASE WHEN lower(coalesce(\"color\", '#000000')) IN ('#ffffff', '#fefefe', '#fffffe', '#feffff') "
               "THEN '#000000' ELSE coalesce(\"color\", '#000000') END")
@@ -243,6 +244,10 @@ def style_text_layer(lyr):
     props.setProperty(CP.PAL_COLOR, QgsProperty.fromExpression(COLOR_EXPR))
     props.setProperty(CP.PAL_ROTATION, QgsProperty.fromExpression('-coalesce("angle", 0)'))
     props.setProperty(CP.PAL_FAMILY, QgsProperty.fromExpression('coalesce("font", \'MS Gothic\')'))
+    # 太字・斜体・下線（属性 bold / italic / underline が 1 のとき）
+    for prop, fld in ((CP.PAL_BOLD, "bold"), (CP.PAL_ITALIC, "italic"), (CP.PAL_UNDERLINE, "underline")):
+        if prop is not None:
+            props.setProperty(prop, QgsProperty.fromExpression('coalesce("%s", 0) = 1' % fld))
     props.setProperty(CP.PAL_OFFSETQUAD, QgsProperty.fromExpression(
         "CASE " + " ".join("WHEN \"anchor\" = %d THEN %d" % (k, v) for k, v in ANCHOR_QUAD.items())
         + " ELSE 2 END"))
@@ -305,6 +310,70 @@ def style_poly3d_layer(lyr):
 
 STYLERS = {"poly3d": style_poly3d_layer, "fill": style_fill_layer, "line": style_line_layer, "line3d": style_line_layer, "point": style_point_layer,
            "point3d": style_point_layer, "text": style_text_layer}
+
+
+def set_3d_renderer(lyr):
+    """3D線・3D点・3D面を QGIS の「3D マップビュー」で見られるようにする（色ごとの規則で、地物の色のまま）。
+    Z はそのまま標高（絶対）。3D面は下端 Z から ext_h だけ押し出した細い短冊なので、断面に沿った色付きの壁に見える"""
+    try:
+        from qgis._3d import (QgsRuleBased3DRenderer, QgsPolygon3DSymbol, QgsLine3DSymbol, QgsPoint3DSymbol,
+                              QgsPhongMaterialSettings, QgsSimpleLineMaterialSettings)
+    except Exception:
+        return False                       # 3D の部品が無い QGIS では何もしない
+    kind = lyr.customProperty("fgcad/kind") or ""
+    if kind not in ("poly3d", "line3d", "point3d"):
+        from qgis.core import QgsWkbTypes
+        t = QgsWkbTypes.displayString(lyr.wkbType())
+        kind = "poly3d" if (lyr.fields().indexOf("ext_h") >= 0 or "Polygon" in t) else ("line3d" if "Line" in t else "point3d")
+    absolute = CP.pick(lambda: Qgis.AltitudeClamping.Absolute, lambda: 0)
+    colors = set()
+    ci = lyr.fields().indexOf("color")
+    if ci >= 0:
+        for c in lyr.uniqueValues(ci):
+            if c not in (None, "") and QColor(str(c)).isValid():
+                colors.add(str(c))
+    if not colors:
+        colors.add("#808080")
+    root = QgsRuleBased3DRenderer.Rule(None)
+    for c in sorted(colors):
+        col = QColor(c)
+        if kind == "poly3d":
+            sym = QgsPolygon3DSymbol()
+            sym.setAltitudeClamping(absolute)
+            sym.setExtrusionHeight(0.0)
+            dd = sym.dataDefinedProperties()
+            dd.setProperty(QgsPolygon3DSymbol.PropertyExtrusionHeight, QgsProperty.fromField("ext_h"))
+            sym.setDataDefinedProperties(dd)
+            try:
+                sym.setAddBackFaces(True)       # 壁を両側から見えるように
+            except AttributeError:
+                pass
+            mat = QgsPhongMaterialSettings()
+            mat.setDiffuse(col)
+            mat.setAmbient(col.darker(150))
+            sym.setMaterialSettings(mat)
+        elif kind == "line3d":
+            sym = QgsLine3DSymbol()
+            sym.setAltitudeClamping(absolute)
+            sym.setRenderAsSimpleLines(True)
+            sym.setWidth(2.0)
+            mat = QgsSimpleLineMaterialSettings()
+            mat.setAmbient(col)
+            sym.setMaterialSettings(mat)
+        else:
+            sym = QgsPoint3DSymbol()
+            sym.setAltitudeClamping(absolute)
+            sym.setShape(QgsPoint3DSymbol.Sphere)
+            sym.setShapeProperties({"radius": 0.5})
+            mat = QgsPhongMaterialSettings()
+            mat.setDiffuse(col)
+            mat.setAmbient(col.darker(150))
+            sym.setMaterialSettings(mat)
+        expr = "coalesce(\"color\", '#808080') = '%s'" % c if ci >= 0 else ""
+        root.appendChild(QgsRuleBased3DRenderer.Rule(sym, expr, c))
+    lyr.setRenderer3D(QgsRuleBased3DRenderer(root))
+    lyr.trigger3DUpdate() if hasattr(lyr, "trigger3DUpdate") else None
+    return True
 
 
 def set_profile_props(lyr):
@@ -418,6 +487,7 @@ class CadStore(object):
                 found.setName("%s_%s" % (self.title, jname))      # レイヤ名（XX_線 など）を設定に合わせる
             if k in ("line3d", "point3d", "poly3d"):
                 set_profile_props(found)
+                set_3d_renderer(found)
             if found.customProperty("fgcad/style_ver") != STYLE_VER:
                 STYLERS[k](found)
                 found.setCustomProperty("fgcad/style_ver", STYLE_VER)

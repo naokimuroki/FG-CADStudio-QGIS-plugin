@@ -14,6 +14,7 @@ from qgis.PyQt.QtWidgets import QMessageBox
 
 from .core import geom as G
 from .core import hatch as H
+from . import textstyle as TS
 
 PT = "point"
 PK = "pick"
@@ -1028,14 +1029,25 @@ class DimCmd(Command):
 
 class TextCmd(Command):
     key, label, group = "text", "文字", "注記"
+    tip = ("クリックした位置に文字を書く。大きさは「文字の高さ（mm）」「フォントサイズ（pt）」「文字列の幅（mm）」の"
+           "どれかで指定（いずれも用紙上の大きさで、作図縮尺で実寸にします）。太字・斜体・下線も付けられます")
     steps = [(PT, "文字の位置")]
-    params = [("text", "文字列", "文字", "str", None), ("angle", "角度", 0.0, "float", None),
+    params = [("text", "文字列", "文字", "str", None),
+              ("size_by", "大きさの指定", TS.SIZE_MODES[0], "choice", TS.SIZE_MODES),
+              ("size", "大きさ", 2.5, "float", None),
+              ("bold", "太字", False, "bool", None), ("italic", "斜体", False, "bool", None),
+              ("underline", "下線", False, "bool", None),
+              ("angle", "角度", 0.0, "float", None),
               ("anchor", "基準位置", "左下", "choice", ["左下", "中下", "右下", "左中", "中央", "右中", "左上", "中上", "右上"])]
 
     def finish(self, ctx, pts, picks):
         anc = ["左下", "中下", "右下", "左中", "中央", "右中", "左上", "中上", "右上"].index(ctx.param("anchor")) + 1
-        ctx.add_text(pts[0], ctx.param("text"), angle=ctx.param("angle"), anchor=anc)
-        return "文字"
+        st = {k: bool(ctx.param(k)) for k in ("bold", "italic", "underline")}
+        h_mm = TS.height_mm(ctx.param("size_by"), ctx.param("size"), ctx.param("text"),
+                            bold=st["bold"], italic=st["italic"])
+        ctx.add_text(pts[0], ctx.param("text"), angle=ctx.param("angle"), anchor=anc,
+                     height=ctx.mm(h_mm), style=st)
+        return "文字（高さ %.3g mm）" % h_mm
 
 
 class PointCmd(Command):

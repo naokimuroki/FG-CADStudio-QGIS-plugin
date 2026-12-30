@@ -205,6 +205,11 @@ class SfcReader(object):
                        angle=float(a[9]), anchor=int(float(a[11])) if len(a) > 11 else 1,
                        font=self.font(a[2]), **st)
             e.attrs["text_width"] = float(a[7])
+            try:
+                if abs(float(a[10])) > 1e-6:
+                    e.attrs["italic"] = True
+            except (ValueError, IndexError):
+                pass
             if len(a) > 12 and int(float(a[12])) == 2:
                 e.attrs["vertical"] = True
             pending.append(e)
@@ -459,10 +464,12 @@ def _feature_lines(e, T, fn=None, seg_deg=5.0):
         lines = str(e.text).split("\n")
         for li, line in enumerate(lines):
             off = G.polar((0, 0), li * e.height * 1.5, e.angle - 90)
-            out.append("text_string_feature(%s,%s,%s,%s,%s,%s,%s,%s,'0.000000',%s,'0.000000','%d','1')" % (
+            # 斜体は文字の傾き（slant）15°。太字・下線は SFC の文字要素では表せない
+            out.append("text_string_feature(%s,%s,%s,%s,%s,%s,%s,%s,'0.000000',%s,%s,'%d','1')" % (
                 _q(T.layer_code(e.layer)), _q(T.colour_code(e.color)), _q(T.font_code(e.font)), _qs(line),
                 _q(p[0] + off[0]), _q(p[1] + off[1]), _q(float(e.height)),
-                _q(_text_width(line, e.height)), _q(G.norm_deg(e.angle)), int(e.anchor or 1)))
+                _q(_text_width(line, e.height)), _q(G.norm_deg(e.angle)),
+                _q(15.0 if e.attrs.get("italic") else 0.0), int(e.anchor or 1)))
         return out
     if e.kind in ("solid", "fill"):      # SFC/P21 には塗りつぶしを書かない（呼び出し側で密なハッチ線にする）
         return out

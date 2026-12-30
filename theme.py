@@ -52,7 +52,7 @@ QToolButton#aid {{ background: {white}; color: {sub}; border: 1px solid {light};
 QToolButton#aid:hover {{ background: {yellow}; border: 1px solid {mid}; }}
 QToolButton#aid:checked {{ background: {light}; color: {text}; border: 2px solid {deep}; font-weight: bold; }}
 QToolButton#aid:disabled {{ background: {yellow}; color: {light}; }}
-QWidget#modebar {{ background: {light}; border-radius: 6px; padding: 2px; }}
+QWidget#modebar {{ background: {light}; border-radius: 8px; }}
 QToolButton#mode {{ background: {cream}; color: {text}; border: 1px solid {light}; border-radius: 6px;
     padding: 2px 1px; font-weight: bold; }}
 QToolButton#mode:hover {{ background: {yellow}; border: 1px solid {mid}; }}

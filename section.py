@@ -601,6 +601,10 @@ class SectionManager(object):
                 fids = plan_store.add_features("poly3d", fitems)
                 ops.append(("added", plan_store.layers["poly3d"], fids))
                 plan_store.layers["poly3d"].updateExtents()
+        from .store import set_3d_renderer
+        for k3 in ("line3d", "point3d", "poly3d"):          # 新しい色の分も 3D マップビューに出す
+            if k3 in plan_store.layers:
+                set_3d_renderer(plan_store.layers[k3])
         plan_store.push_undo(ops)
         return n
 
@@ -726,7 +730,7 @@ class SectionWindow(QMainWindow):
 
     def _build_toolbar(self):
         # 横1列のツールバー（白いボタンを淡緑の帯に並べる）
-        # 外部データ取込 保存 名前変更 ｜ 断面 鉛直表示倍率 ｜ QGIS用3D出力 QGIS標高断面図を確認 CAD出力 ｜ この断面図を削除
+        # 外部データ取込 保存 名前変更 ｜ 断面 鉛直表示倍率 ｜ 3Dデータ出力 QGIS標高断面図を確認 CAD出力 ｜ この断面図を削除
         tb = QToolBar("断面", self)
         tb.setObjectName("fgcad_section_tb")
         tb.setMovable(False)
@@ -740,8 +744,8 @@ class SectionWindow(QMainWindow):
         m.addAction("平面図の3D線・点を断面線に投影…").triggered.connect(lambda: self.import_data("lines3d"))
         m.addSeparator()
         m.addAction("CSV を取り込む…").triggered.connect(lambda: self.import_data("csv"))
-        m.addAction("CADファイルを追加…").triggered.connect(self.import_cad)
-        m.addAction("CADファイルを位置合わせして追加…").triggered.connect(self.import_cad_georef)
+        m.addAction("CADデータを追加…").triggered.connect(self.import_cad)
+        m.addAction("CADデータを位置合わせして追加…").triggered.connect(self.import_cad_georef)
         m.addSeparator()
         m.addAction("地表線を DEM から取り直す").triggered.connect(self.update_ground)
         mb.setMenu(m)
@@ -780,7 +784,7 @@ class SectionWindow(QMainWindow):
         self._ve_timer.timeout.connect(self.apply_ve)
         self.ve.valueChanged.connect(lambda _v: self._ve_timer.start())
         tb.addSeparator()
-        a3 = tb.addAction("QGIS用3D出力")
+        a3 = tb.addAction("3Dデータ出力")
         a3.setToolTip("断面に描いた線・点・面を、地図（QGIS）の 3D線・3D点・3D面にします")
         a3.triggered.connect(self.export_3d)
         a_pf = tb.addAction("QGIS標高断面図を確認")

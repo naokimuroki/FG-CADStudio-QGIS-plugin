@@ -153,9 +153,10 @@ class DrawWidget(QWidget):
         # ================= 上段：モード（何をするか）→ そのモードのボタン =================
         bar = QWidget()
         bar.setObjectName("modebar")
+        bar.setAttribute(Qt.WA_StyledBackground, True)   # 薄緑の帯を描く（ボタンより上下に太く）
         hb = QHBoxLayout(bar)
-        hb.setContentsMargins(0, 0, 0, 0)
-        hb.setSpacing(2)
+        hb.setContentsMargins(4, 6, 4, 6)
+        hb.setSpacing(4)
         from qgis.PyQt.QtWidgets import QButtonGroup, QStackedWidget, QSplitter
         self.mode_group = QButtonGroup(self)
         self.mode_group.setExclusive(True)
@@ -421,8 +422,14 @@ class DrawWidget(QWidget):
         lv.setContentsMargins(0, 0, 0, 0)
         lv.setSpacing(3)
         lv.addWidget(gb)
+        # CADレイヤ一覧も、ほかの設定と同じく緑の小見出し・薄黄色の囲みに入れる
+        self.layer_list_box = QGroupBox("CADレイヤ一覧")
+        llv = QVBoxLayout(self.layer_list_box)
+        llv.setContentsMargins(4, 2, 4, 4)
+        llv.setSpacing(3)
         self.layer_tbl = CadLayerTable(self)
-        lv.addWidget(self.layer_tbl, 1)
+        llv.addWidget(self.layer_tbl, 1)
+        lv.addWidget(self.layer_list_box, 1)
         self.common_tabs.addTab(lw, "CADレイヤ")
         # ③ 作図補助（起動時はオフ）。距離・角度の指定は作図タブの「距離・角度を指定」へ
         self.aid = QWidget()
@@ -1541,7 +1548,7 @@ class FgCadPanel(QDockWidget):
                                "CAD断面図を取り込む"))
         lay.addWidget(gb4)
         # ---- 作った断面（一覧・元に戻す・削除）
-        gb5 = QGroupBox("作った断面")
+        gb5 = QGroupBox("作成した断面図")
         g5 = QVBoxLayout(gb5)
         self.sec_list = QListWidget()
         self.sec_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -1567,7 +1574,7 @@ class FgCadPanel(QDockWidget):
         b4.clicked.connect(lambda: self.plugin.open_section_window())
         from .ui_info import with_info
         lay.addWidget(with_info(b4, "断面図ウィンドウでは、左のタブで地図と同じ作図ができます。<br>"
-                                "描いた線・点・塗りつぶしは「QGIS用3D出力」で地図の3D線・3D点・3D面になり、"
+                                "描いた線・点・塗りつぶしは「3Dデータ出力」で地図の3D線・3D点・3D面になり、"
                                 "「QGIS標高断面図を確認」で QGIS の標高断面図に表示できます。", "断面図ウィンドウ"))
         lay.addStretch(1)
         self.fill_dem()

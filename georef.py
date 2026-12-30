@@ -177,10 +177,10 @@ class GeorefDialog(QDialog):
         h2.addWidget(b_del)
         rl.addLayout(h2)
         from qgis.PyQt.QtWidgets import QRadioButton, QButtonGroup, QGroupBox
-        gb = QGroupBox("合わせ方（動かすのは図面全体の位置と向きだけ。中の大きさ・角度・形は変えません）")
+        gb = QGroupBox("ジオリファレンスの種類（動かすのは図面全体の位置と向きだけ。図面の中の大きさ・角度・形は変えません）")
         gl = QVBoxLayout(gb)
-        self.r_all = QRadioButton("位置合わせの誤差を全地点で許容する（微回転・微移動）")
-        self.r_pri = QRadioButton("位置合わせを優先する地点を指定する（「優先」の点をぴったり合わせる）")
+        self.r_all = QRadioButton("全地点で誤差を許容する（微回転・微移動）")
+        self.r_pri = QRadioButton("位置合わせを優先する地点を指定（「優先」にチェックした点をぴったり合わせる）")
         self.r_all.setChecked(True)
         self.r_all.setToolTip("全部の対応点で誤差が最も小さくなるよう、微回転・微移動します")
         self.r_pri.setToolTip("表の「優先」に印を付けた地点をぴったり合わせ、向きは残りの地点で決めます")
@@ -190,7 +190,7 @@ class GeorefDialog(QDialog):
         for rb in (self.r_all, self.r_pri):
             rb.toggled.connect(self._mode_changed)
             gl.addWidget(rb)
-        self.scale_chk = QCheckBox("全体の縮尺も合わせる（取り込み時の縮尺の誤りを直すときだけ）")
+        self.scale_chk = QCheckBox("全体の縮尺も合わせる（注意：CAD データの縮尺が不明なときだけ）")
         self.scale_chk.setToolTip("図面全体を一様に拡大・縮小します。部品どうしの比率は変わりません")
         self.scale_chk.toggled.connect(lambda *a: self.compute(silent=True))
         gl.addWidget(self.scale_chk)
@@ -490,7 +490,7 @@ class GeorefDialog(QDialog):
                 tr = G.fit_anchored(src, dst, anchor, scale=sc)
             else:
                 if len(src) < 2:
-                    raise ValueError("対応点を2点以上登録してください（1点だけなら「優先する地点を指定する」で平行移動できます）")
+                    raise ValueError("対応点を2点以上登録してください（1点だけなら「位置合わせを優先する地点を指定」で平行移動できます）")
                 tr = G.fit_rigid(src, dst, scale=None if sc else 1.0)
         except ValueError as ex:
             self.res_lbl.setText(str(ex))

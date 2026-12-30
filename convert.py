@@ -110,10 +110,14 @@ def layer_to_entities(lyr, tr=None, fn=None, request=None, clip=None, use_z=Fals
                 p = g.asPoint()
                 q = f_((p.x(), p.y()))
                 h = float(attrs.get("height") or 2.5) * scale_factor
-                out.append(Entity("text", pts=[q], text=attrs.get("text") or "", height=h,
-                                  angle=G.norm_deg(float(attrs.get("angle") or 0.0) + rot_deg),
-                                  anchor=int(attrs.get("anchor") or 1), font=attrs.get("font") or "MS ゴシック",
-                                  layer=st["layer"], color=st["color"]))
+                te = Entity("text", pts=[q], text=attrs.get("text") or "", height=h,
+                            angle=G.norm_deg(float(attrs.get("angle") or 0.0) + rot_deg),
+                            anchor=int(attrs.get("anchor") or 1), font=attrs.get("font") or "MS ゴシック",
+                            layer=st["layer"], color=st["color"])
+                for k_ in ("bold", "italic", "underline"):          # 太字・斜体・下線
+                    if attrs.get(k_) == 1:
+                        te.attrs[k_] = True
+                out.append(te)
                 continue
             gt = QgsWkbTypes.geometryType(g.wkbType())
             if gt == CP.GT_POINT:
@@ -385,7 +389,9 @@ def drawing_to_store(dw, store, fn=None, z=False, layer_prefix="", text_scale=1.
             texts.append((QgsGeometry.fromPointXY(QgsPointXY(p[0], p[1])),
                           {"cad_layer": st["cad_layer"], "color": st["color"], "text": e.text,
                            "height": e.height * text_scale, "angle": e.angle, "anchor": e.anchor, "font": e.font,
-                           "note": e.attrs.get("note")}))
+                           "note": e.attrs.get("note"),
+                           "bold": 1 if e.attrs.get("bold") else None, "italic": 1 if e.attrs.get("italic") else None,
+                           "underline": 1 if e.attrs.get("underline") else None}))
             continue
         if e.kind == "point":
             p = e.pts[0]

@@ -13,7 +13,7 @@ import uuid
 
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QColor
-from qgis.PyQt.QtWidgets import QInputDialog
+from qgis.PyQt.QtWidgets import QInputDialog, QDialog
 from qgis.core import QgsGeometry, QgsPointXY, QgsRectangle, QgsFeatureRequest, QgsWkbTypes
 from qgis.gui import QgsMapTool, QgsRubberBand
 
@@ -761,15 +761,32 @@ class EditTool(QgsMapTool):
             self.status("文字の上をクリックしてください")
             return
         f, lyr = best[1], best[2]
-        old = f["text"] or ""
-        t, ok = QInputDialog.getMultiLineText(self.cv, "文字を書き換える", "文字（改行で複数行）", old)
-        if not ok or t == old:
+        dlg = TextEditDialog(self.cv, f, self.ctx)
+        if not dlg.exec_():
             return
-        i = lyr.fields().indexOf("text")
-        lyr.dataProvider().changeAttributeValues({f.id(): {i: t}})
-        st.push_undo([("attrs", lyr, f.id(), {i: old})])
+        new = dlg.values()                      # {"text", "height", "bold", "italic", "underline"}
+        flds = lyr.fields()
+        _missing = [k for k in new if flds.indexOf(k) < 0]
+        if _missing:
+            from .store import _add_missing_fields, TEXT_FIELDS
+            _add_missing_fields(lyr, TEXT_FIELDS)
+            flds = lyr.fields()
+        chg, old = {}, {}
+        for k, v in new.items():
+            i = flds.indexOf(k)
+            if i < 0:
+                continue
+            ov = f[k] if k in f.fields().names() else None
+            if ov != v and not (k != "text" and ov in (None, 0) and v in (None, 0)):
+                chg[i] = v
+                old[i] = ov
+        if not chg:
+            return
+        lyr.dataProvider().changeAttributeValues({f.id(): chg})
+        st.push_undo([("attrs", lyr, f.id(), old)])
         lyr.triggerRepaint()
-        self.status("文字を「%s」に書き換えました" % t.replace("\n", " ")[:30])
+        self.status("文字を書き換えました：「%s」（高さ %.3g mm）" % (new["text"].replace("\n", " ")[:30],
+                                                       new["height"] / self.ctx.mm(1.0)))
 
     # ---- レイヤ・スタイルを今の設定に
     def _restyle(self, p):
@@ -1150,3 +1167,46 @@ class SectionPickTool(QgsMapTool):
     def keyPressEvent(self, e):
         if e.key() == Qt.Key_Escape:
             self.canvas().unsetMapTool(self)
+
+
+class TextEditDialog(QDialog):
+    """文字の書き換え：文字列・大きさ（高さ／フォントサイズ／文字列の幅）・太字・斜体・下線"""
+
+    def __init__(self, parent, f, ctx):
+        super(TextEditDialog, self).__init__(parent)
+        from qgis.PyQt.QtWidgets import QVBoxLayout, QPlainTextEdit, QDialogButtonBox, QLabel
+        from .textstyle import TextStyleBox
+        self.ctx = ctx
+        self.setWindowTitle("文字を書き換える")
+        v = QVBoxLayout(self)
+        v.addWidget(QLabel("文字（改行で複数行）"))
+        self.ed = QPlainTextEdit(str(f["text"] or ""))
+        self.ed.setMinimumHeight(70)
+        v.addWidget(self.ed)
+
+        def g(k):
+            try:
+                return f[k]
+            except KeyError:
+                return None
+        h = float(g("height") or ctx.mm(ctx.s.text_mm)) / ctx.mm(1.0)
+        self.style = TextStyleBox(h, bold=g("bold") == 1, italic=g("italic") == 1, underline=g("underline") == 1,
+                                  text_fn=lambda: self.ed.toPlainText())
+        v.addWidget(self.style)
+        note = QLabel("大きさは用紙上の大きさです（作図縮尺 1:%g で実寸にします）。" % ctx.drawing_scale())
+        note.setObjectName("tip")
+        note.setWordWrap(True)
+        v.addWidget(note)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.button(QDialogButtonBox.Ok).setText("書き換える")
+        bb.button(QDialogButtonBox.Cancel).setText("やめる")
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        v.addWidget(bb)
+        self.resize(420, self.sizeHint().height())
+
+    def values(self):
+        h_mm, st = self.style.result()
+        d = {"text": self.ed.toPlainText(), "height": self.ctx.mm(h_mm)}
+        d.update(st)
+        return d

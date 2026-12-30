@@ -2,7 +2,7 @@
 """
 FG CAD Studio - 断面図に CSV の数値を取り込む
 
-CSV の1行目（列名）を見て、「横方向（m）」「縦方向（m）」に使う列を選ぶ。
+CSV の1行目（列名）を見て、「水平方向（m）」「鉛直方向（m）」に使う列を選ぶ。
 断面図の上で基準点（数値の 0, 0 の位置）をクリックして決め、そこから数値を読んで点を打つ／線でつなぐ。
 """
 import os
@@ -105,8 +105,8 @@ class CsvSectionDialog(QDialog):
         self.c_h = QComboBox()
         self.c_v = QComboBox()
         self.c_t = QComboBox()
-        f2.addRow("横方向（m）", self.c_h)
-        f2.addRow("縦方向（m）", self.c_v)
+        f2.addRow("水平方向（m）", self.c_h)
+        f2.addRow("鉛直方向（m）", self.c_v)
         f2.addRow("文字にする列（任意）", self.c_t)
         self.table = QTableWidget(0, 0)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -138,18 +138,18 @@ class CsvSectionDialog(QDialog):
         self.b_pick.setCheckable(True)
         self.b_pick.toggled.connect(self._pick)
         f3.addWidget(self.b_pick, 1, 0, 1, 4)
-        note = QLabel("点の位置＝基準点＋（横方向の値, 縦方向の値）。0, 0 のままなら、CSV の値をそのまま追加距離・標高として使います。")
+        note = QLabel("点の位置＝基準点＋（水平方向の値, 鉛直方向の値）。0, 0 のままなら、CSV の値をそのまま追加距離・標高として使います。")
         note.setObjectName("tip")
         note.setWordWrap(True)
         f3.addWidget(note, 2, 0, 1, 4)
         v.addWidget(g3)
 
         # 4. 描き方
-        g4 = QGroupBox("4. 描き方")
+        g4 = QGroupBox("4. 描写方法")
         f4 = QFormLayout(g4)
         hh = QHBoxLayout()
-        self.r_pt = QRadioButton("点を打つ")
-        self.r_ln = QRadioButton("線でつなぐ（行の順）")
+        self.r_pt = QRadioButton("点のみ")
+        self.r_ln = QRadioButton("点を線でつなぐ")
         self.r_pt.setChecked(True)
         grp = QButtonGroup(self)
         grp.addButton(self.r_pt)
@@ -157,7 +157,7 @@ class CsvSectionDialog(QDialog):
         hh.addWidget(self.r_pt)
         hh.addWidget(self.r_ln)
         hh.addStretch(1)
-        f4.addRow("描き方", hh)
+        f4.addRow("描写方法", hh)
         self.name = QLineEdit("CSV")
         f4.addRow("CAD レイヤ", self.name)
         self.color = QgsColorButton()
@@ -343,7 +343,7 @@ class CsvSectionDialog(QDialog):
     def _ok(self):
         pts = self.section_points()
         if not pts:
-            QMessageBox.information(self, "CSV", "取り込める数値の行がありません。CSV ファイルと、横方向・縦方向の列を確かめてください。")
+            QMessageBox.information(self, "CSV", "取り込める数値の行がありません。CSV ファイルと、水平方向・鉛直方向の列を確かめてください。")
             return
         if self.r_ln.isChecked() and len(pts) < 2:
             QMessageBox.information(self, "CSV", "線でつなぐには、数値の行が2行以上必要です。")

@@ -7,7 +7,7 @@ FG CAD Studio - 地質・土質模様（ハッチング）を線データとし�
   「ボーリング柱状図作成及びボーリングコア取扱い・保管要領（案）・同解説」(2017) の
   表3-1〜3-9（岩盤ボーリング）・表4-1〜4-3（土質ボーリング）に従う（boringlog-extension.js と同じ描き方）。
   柱状図用の模様を、面に敷き詰められるように並べ直している（間隔は柱状図の約1.6倍）。
-  植物片・貝殻片・木片・コンクリート・アスファルト・砕石などは要領に無いため自作（SOURCE に明記）。
+  植物片・貝殻片・木片は要領に無いため自作（SOURCE に明記）。
 
 すべての模様は「線分・折線」に展開されるため、DXF / SFC / P21 にそのまま線として出力でき、
 汎用CADで開いても模様が再現される（塗りつぶしは同心の線で表す）。
@@ -37,8 +37,7 @@ PATTERNS = [
     ("gravelly_clay", "礫混じり粘土", "混じり・混入物"), ("gravelly_sand", "礫混じり砂", "混じり・混入物"),
     ("plant_clay", "植物片混じり粘土", "混じり・混入物"), ("plant_silt", "植物片混じりシルト", "混じり・混入物"),
     ("shell_sand", "貝殻混じり砂", "混じり・混入物"),
-    # 人工物（自作。廃棄物・瓦礫は表4-1）
-    ("concrete", "コンクリート", "人工物"), ("asphalt", "アスファルト", "人工物"), ("crushed", "砕石", "人工物"),
+    # 人工物（廃棄物・瓦礫は表4-1）。v0.1.49 でコンクリート・アスファルト・砕石（オリジナル）を廃止
     ("waste", "廃棄物", "人工物"), ("rubble", "瓦礫", "人工物"),
     # 堆積岩（表3-1）
     ("conglomerate", "礫岩", "堆積岩"), ("breccia", "角礫岩", "堆積岩"), ("sandstone", "砂岩", "堆積岩"),
@@ -77,7 +76,7 @@ SYMBOLS = {
 SOURCE = {}
 for _k, _n, _g in PATTERNS:
     SOURCE[_k] = "一般的なハッチ" if _g == "基本" else YORYO
-for _k in ("plant", "shell", "wood", "concrete", "asphalt", "crushed"):
+for _k in ("plant", "shell", "wood"):
     SOURCE[_k] = "自作"
 SOURCE["topsoil"] = YORYO + " 表4-2"
 SOURCE["fault"] = YORYO + " 表3-9 の補助模様7（破砕帯）を面に展開"
@@ -432,22 +431,6 @@ def _gen(key, bb, sz, rnd):
         P.grid(1.5, 0.8, P.dot(0.09), True)
         P.grid(4.0, 3.0, lambda x, y, *a: _shell(P, x, y, 0.9), True, jitter=0.2)
     # ---- 人工物
-    elif k == "concrete":
-        def conc(x, y, i, j):
-            r = P.rnd.random()
-            if r < 0.55:
-                P.tri(P.rnd.uniform(0.28, 0.45), rot=lambda *a: P.rnd.uniform(0, 2 * math.pi))(x, y)
-            else:
-                for _ in range(P.rnd.randint(1, 3)):
-                    P.dot(0.05)(x + P.rnd.uniform(-0.5, 0.5) * U, y + P.rnd.uniform(-0.4, 0.4) * U)
-        P.grid(1.8, 1.5, conc, True, jitter=0.25)
-    elif k == "asphalt":
-        P.grid(0.75, 0.6, lambda x, y, *a: P.dot(0.045)(x, y), True, jitter=0.35)
-        P.grid(2.6, 2.0, lambda x, y, *a: P.poly(P.rnd.uniform(0.22, 0.32), ANG, P.rnd.uniform(0, 6.3))(x, y), True,
-               jitter=0.25)
-    elif k == "crushed":
-        P.grid(1.5, 1.25, lambda x, y, *a: P.poly(P.rnd.uniform(0.32, 0.5), ANG, P.rnd.uniform(0, 6.3))(x, y), True,
-               jitter=0.18)
     elif k == "waste":
         P.diag(4.0, -34.0, pair=0.25)
         P.diag(4.0, 34.0)

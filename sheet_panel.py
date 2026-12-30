@@ -47,6 +47,14 @@ class SheetPanel(QWidget):
             return None
         return lambda p, sd=sd: (p[0] - sd.x0, p[1] / sd.ve)
 
+    def _angle_from_canvas(self):
+        """QGIS キャンバスの回転（時計回り°）を用紙の向き（地図X軸から反時計回り°）にする"""
+        try:
+            r = float(self.canvas().rotation())
+        except Exception:
+            r = 0.0
+        self.sh_angle.setValue(((r + 180.0) % 360.0) - 180.0)
+
     def on_changed(self):
         try:
             if self.draw is not None:
@@ -147,33 +155,45 @@ class SheetPanel(QWidget):
         b_ucs.clicked.connect(lambda: self.sh_angle.setValue(
             ((float(self.plugin.settings.ucs_angle if self.plugin.settings.ucs_angle is not None else 90.0) - 90.0
               + 180.0) % 360.0) - 180.0))
+        # QGIS キャンバスの向き（地図の回転。時計回り）＝ 用紙の向き（地図X軸から反時計回り）
+        b_cv = QPushButton("キャンバスの向きに合わせる")
+        b_cv.setObjectName("light")
+        b_cv.setToolTip("QGIS キャンバス（地図）の回転角を用紙の向きにする（画面に対して用紙がまっすぐになる）")
+        b_cv.clicked.connect(self._angle_from_canvas)
+        self.b_canvas_angle = b_cv
         g.addWidget(QLabel("用紙の向き"), 1, 0)
-        g.addWidget(self.sh_angle, 1, 1)
-        g.addWidget(b_ucs, 1, 2)
+        g.addWidget(self.sh_angle, 1, 1, 1, 2)
+        hb_ = QHBoxLayout()           # 向きの決め方のボタンは別の行に（パネルの幅を広げない）
+        hb_.setSpacing(4)
+        hb_.addWidget(b_cv)
+        hb_.addWidget(b_ucs)
+        self.angle_btn_row = hb_
+        g.addLayout(hb_, 2, 1, 1, 2)
         if self.space != "plan":
             b_ucs.hide()
+            b_cv.hide()
         self.sh_snap_pt = QCheckBox("基準の角を点データに吸着")
         self.sh_snap_vx = QCheckBox("線・面の頂点にも吸着")
         self.sh_align = QCheckBox("方眼線を座標の切りの良い値にそろえる（向き0°のとき）")
         self.sh_frame = QCheckBox("用紙枠も描く（CADレイヤ「図枠」）")
         self.sh_labels = QCheckBox("方眼に座標値を記入")
         for i, cb in enumerate((self.sh_snap_pt, self.sh_snap_vx, self.sh_align, self.sh_frame, self.sh_labels)):
-            g.addWidget(cb, 2 + i, 0, 1, 3)
+            g.addWidget(cb, 3 + i, 0, 1, 3)
         b_place = QPushButton("キャンバス上で置く")
         b_place.setObjectName("run")
         b_place.setToolTip("マウスで動かし、クリックで決定（右クリック・Escで中止）")
         b_place.clicked.connect(self.sheet_start_place)
-        g.addWidget(b_place, 7, 0, 1, 3)
+        g.addWidget(b_place, 8, 0, 1, 3)
         self.sh_xy = QLineEdit()
         self.sh_xy.setPlaceholderText("基準の角の座標 X, Y（地図座標）" if self.space == "plan"
                                       else "基準の角の 追加距離, 標高（m）")
         b_xy = QPushButton("座標で置く")
         b_xy.clicked.connect(self.sheet_place_xy)
-        g.addWidget(self.sh_xy, 8, 0, 1, 2)
-        g.addWidget(b_xy, 8, 2)
+        g.addWidget(self.sh_xy, 9, 0, 1, 2)
+        g.addWidget(b_xy, 9, 2)
         v.addWidget(gb2)
 
-        gb3 = QGroupBox("置いた方眼紙")
+        gb3 = QGroupBox("配置した方眼紙")
         v3 = QVBoxLayout(gb3)
         from qgis.PyQt.QtWidgets import QListWidget
         self.sh_list = QListWidget()

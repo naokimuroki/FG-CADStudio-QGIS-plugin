@@ -454,9 +454,15 @@ class DxfReader(object):
             if t in ("TEXT", "ATTRIB"):
                 if t == "ATTRIB" and (e.get(70, 0, int) & 1):
                     return []
-                txt = _unescape(e.get(1, ""))
+                raw_t = e.get(1, "") or ""
+                txt = _unescape(raw_t)
                 h = e.get(40, 0.0, float) or self._style_height(e.get(7, "STANDARD")) or 2.5
                 ang = e.get(50, 0.0, float)
+                deco = {}
+                if re.search(r"%%[uU]", raw_t):
+                    deco["underline"] = True
+                if abs(e.get(51, 0.0, float)) > 1e-6:
+                    deco["italic"] = True
                 hj, vj = e.get(72, 0, int), e.get(74 if t == "ATTRIB" else 73, 0, int)
                 p = (e.get(10, 0.0, float), e.get(20, 0.0, float))
                 if hj or vj:
@@ -468,7 +474,9 @@ class DxfReader(object):
                 if hj == 4:
                     row = 1
                 anchor = row * 3 + col + 1
-                return [self._mk("text", st, pts=[p], text=txt, height=h, angle=ang, anchor=anchor)]
+                o = self._mk("text", st, pts=[p], text=txt, height=h, angle=ang, anchor=anchor)
+                o.attrs.update(deco)
+                return [o]
             if t == "MTEXT":
                 body = "".join(v for c_, v in e.tags if c_ == 3) + (e.get(1, "") or "")
                 txt = _strip_mtext(body)
@@ -934,9 +942,12 @@ def _write_entity(w, e, seg_deg):
             q = (p[0] + off[0], p[1] + off[1])
             w.g(0, "TEXT"); _common(w, e)
             w.g(10, float(q[0])); w.g(20, float(q[1])); w.g(30, 0.0)
-            w.g(40, float(e.height)); w.g(1, line)
+            # 下線は %%u（AutoCAD の TEXT の制御コード）、斜体は傾斜角 15°。太字は TEXT では表せない
+            w.g(40, float(e.height)); w.g(1, ("%%u" + line) if e.attrs.get("underline") else line)
             if e.angle:
                 w.g(50, float(e.angle))
+            if e.attrs.get("italic"):
+                w.g(51, 15.0)
             col = (e.anchor - 1) % 3
             row = (e.anchor - 1) // 3
             if col or row:

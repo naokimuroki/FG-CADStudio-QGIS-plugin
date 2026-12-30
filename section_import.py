@@ -25,7 +25,7 @@ from . import compat as CP
 SOIL_RULES = [  # (キーワード, 模様キー) 上から順に判定。模様は全地連 要領（案）2017 の表3-1〜3-9・表4-1〜4-3
     ("破砕", "fault"), ("断層", "fault"),
     ("盛土", "fill"), ("埋土", "fill"), ("埋め土", "fill"), ("表土", "topsoil"), ("耕作土", "topsoil"), ("耕土", "topsoil"),
-    ("コンクリート", "concrete"), ("アスファルト", "asphalt"), ("砕石", "crushed"), ("廃棄物", "waste"),
+    ("コンクリート", "fill"), ("アスファルト", "fill"), ("砕石", "fill"), ("廃棄物", "waste"),
     ("瓦礫", "rubble"), ("ガラ", "rubble"),
     ("泥炭", "peat"), ("ピート", "peat"), ("黒泥", "peat"),
     ("火山礫凝灰岩", "lapilli_tuff"), ("凝灰角礫岩", "tuff_breccia"), ("溶結凝灰岩", "welded_tuff"),
@@ -52,7 +52,7 @@ SOIL_RULES = [  # (キーワード, 模様キー) 上から順に判定。模様
 SOIL_SUFFIX = [("砂礫", "sandy_gravel"), ("礫質土", "sandy_gravel"), ("砂質土", "sandy_soil"), ("粘性土", "cohesive"),
                ("玉石", "cobble"), ("転石", "cobble"), ("礫", "gravel"), ("砂利", "gravel"), ("砂", "sand"),
                ("シルト", "silt"), ("粘土", "clay"), ("ローム", "loam"), ("火山灰", "volcanic_ash")]
-_SOIL_FIRST = ("fault", "fill", "topsoil", "concrete", "asphalt", "crushed", "waste", "rubble", "peat")
+_SOIL_FIRST = ("fault", "fill", "topsoil", "waste", "rubble", "peat")
 _SOIL_MIX = ("gravelly_clay", "gravelly_sand", "plant_clay", "plant_silt", "shell_sand")
 
 

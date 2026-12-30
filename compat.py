@@ -28,6 +28,9 @@ PAL_SIZE = pick(lambda: QgsPalLayerSettings.Property.Size, lambda: QgsPalLayerSe
 PAL_COLOR = pick(lambda: QgsPalLayerSettings.Property.Color, lambda: QgsPalLayerSettings.Color)
 PAL_ROTATION = pick(lambda: QgsPalLayerSettings.Property.LabelRotation, lambda: QgsPalLayerSettings.LabelRotation)
 PAL_FAMILY = pick(lambda: QgsPalLayerSettings.Property.Family, lambda: QgsPalLayerSettings.Family)
+PAL_BOLD = pick(lambda: QgsPalLayerSettings.Property.Bold, lambda: QgsPalLayerSettings.Bold)
+PAL_ITALIC = pick(lambda: QgsPalLayerSettings.Property.Italic, lambda: QgsPalLayerSettings.Italic)
+PAL_UNDERLINE = pick(lambda: QgsPalLayerSettings.Property.Underline, lambda: QgsPalLayerSettings.Underline)
 PAL_OFFSETQUAD = pick(lambda: QgsPalLayerSettings.Property.OffsetQuad, lambda: QgsPalLayerSettings.OffsetQuad)
 OVERLAP_ALLOW = pick(lambda: Qgis.LabelOverlapHandling.AllowOverlapIfRequired)
 

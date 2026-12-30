@@ -624,11 +624,13 @@ class CadContext(object):
         self._rec(("added", self.store.layers[k], fids))
         return fids
 
-    def add_text(self, p, text, angle=0.0, anchor=1, height=None):
+    def add_text(self, p, text, angle=0.0, anchor=1, height=None, style=None):
         h = height if height is not None else self.mm(self.s.text_mm)
         g = QgsGeometry.fromPointXY(QgsPointXY(p[0], p[1]))
         attrs = {"cad_layer": self.s.layer, "color": self.s.color, "text": str(text), "height": h,
                  "angle": float(angle), "anchor": int(anchor), "font": "MS ゴシック"}
+        if style:                                    # 太字・斜体・下線
+            attrs.update({k: int(bool(style.get(k))) for k in ("bold", "italic", "underline")})
         fids = self.store.add_features("text", [(g, self._with_grp(attrs))])
         self._rec(("added", self.store.layers["text"], fids))
         return fids
