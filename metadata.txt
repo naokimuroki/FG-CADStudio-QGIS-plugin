@@ -1,17 +1,17 @@
 [general]
 name=FG CAD Studio
 qgisMinimumVersion=3.28
-description=【試用版】QGISをCADとして使う作図プラグイン（DXF/SFC/P21入出力・断面作図・地質模様・レイアウトのCAD出力・図面ジオリファレンス）
-about=角度・距離指定の作図、垂線・平行線・複線、円/円弧/半円、曲げ線・スプライン・クロソイド、等分点・等間隔点/線、フィレット・トリム・延長、移動/複写/回転/鏡像/配列、寸法、地質・土質模様（線データ展開）、勾配線・等勾配線（コンパス法）。平面に引いた線からDEM・地理院標高タイルで縦断/横断を作り、断面上でも同じ作図を行い3D線（XYZ）に戻せる。断面へ点・交差・3D線・別DEM面・ボーリング柱状CSV・CADファイルを取込可能。DXF（R12）・SXF SFC の読み書き、P21 の読込と試験的書出し。印刷レイアウトを用紙・縮尺そのままにCAD出力。取り込んだCAD図面を対応点でジオリファレンス。
+description=【試用版】QGISをCADとして使う作図プラグイン（DXF/SFC/P21入出力・CAD図面のジオリファレンス・断面作図・レイアウトのCAD出力）
+about=このプラグインは、任意座標で作成されたCAD図面を図面の形状（縮尺等）を崩すことなく、GIS上にジオリファレンスした上で、通常のCADソフトで行うような作図をQGIS上で行え、最終的には、CAD用データの出力とGISデータを一括して取得することができるGIS・CAD統合ソフトとなっています。また、GIS上にジオリファレンスした平面図の断面線に、別途CADで作成された断面図を連携させ、GIS上でCAD図面を一元管理することや、当該断面図上で描いた作図をQGISの標高断面図で閲覧することも可能となります。
 version=0.1.50
-author=ForestGeo
-email=
+author=Forestgeo.info / 室木直樹
+email=naoki.muroki.84@forestgeo.info
 tracker=
-repository=
-homepage=
+repository=https://github.com/naokimuroki
+homepage=https://forestgeo.info
 category=Plugins
 icon=icon.png
 experimental=True
 deprecated=False
-tags=cad,dxf,sxf,sfc,p21,section,profile,geology,hatch,georeference,layout,forestry
+tags=cad,dxf,sxf,sfc,p21,section,profile,geology,georeference
 changelog=0.1.50 試用版（実験的プラグインとして公開）
