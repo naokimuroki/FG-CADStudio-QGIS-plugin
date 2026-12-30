@@ -447,8 +447,9 @@ class DrawWidget(QWidget):
             while self.common_tabs.count():
                 self.common_tabs.removeTab(0)
             for wdg in (uw, lw, self.aid):
+                # 親を外したまま show() すると、一瞬だけ独立したウィンドウとして開いてしまう
+                # （macOS ではフルスクリーンの別デスクトップに切り替わる）。表示は、置き先に入れてから行う
                 wdg.setParent(None)
-                wdg.show()          # setParent(None) で隠れるので、表示に戻す
             self.common_tabs.deleteLater()
             self.common_tabs = None
             self.aid_page = self.aid
@@ -459,8 +460,9 @@ class DrawWidget(QWidget):
             while self.common_tabs.count():
                 self.common_tabs.removeTab(0)
             for wdg in (uw, lw, self.aid):
+                # 親を外したまま show() すると、一瞬だけ独立したウィンドウとして開いてしまう
+                # （macOS ではフルスクリーンの別デスクトップに切り替わる）。表示は、置き先に入れてから行う
                 wdg.setParent(None)
-                wdg.show()           # setParent(None) で隠れたままになるのを防ぐ（基本設定が空になる不具合）
             self.common_tabs.deleteLater()
             self.common_tabs = None
             self.aid_page = self.aid
@@ -1382,6 +1384,7 @@ class FgCadPanel(QDockWidget):
         gul = QVBoxLayout(gu)
         gul.setContentsMargins(2, 2, 2, 2)
         gul.addWidget(self.draw.units_page)
+        self.draw.units_page.show()     # 置き先に入れてから表示する
         bl.addWidget(gu)
         gm = QGroupBox("操作マニュアル")
         gml = QHBoxLayout(gm)
@@ -1426,6 +1429,7 @@ class FgCadPanel(QDockWidget):
         sa.setFrameShape(QFrame.NoFrame)
         sa.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         sa.setWidget(widget)
+        widget.show()      # 置き先（スクロール領域）に入れてから表示する（親の無いまま show しない）
         # 横は縮めず（パネルの幅の下限を中身に合わせる）、縦だけスクロールする。
         # ほかのパネル（プロセッシングなど）を開いて縦が狭くなっても、文字がつぶれない
         try:
