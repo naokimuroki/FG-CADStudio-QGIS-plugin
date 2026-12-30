@@ -18,6 +18,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CSS = """
 :root { --deep:#43A28C; --mid:#6ABC6E; --light:#BEDFC2; --cream:#FFFDF6; --yellow:#FFFCDA; --text:#1e3a2f; --sub:#4a7c65; }
 * { box-sizing: border-box; }
+@font-face { font-family:"Noto Sans JP"; font-weight:400; src: local("Noto Sans JP"), url("../fonts/NotoSansJP-Regular.ttf") format("truetype"); }
+@font-face { font-family:"Noto Sans JP"; font-weight:700; src: local("Noto Sans JP Bold"), url("../fonts/NotoSansJP-Bold.ttf") format("truetype"); }
 body { margin:0; font-family:"Noto Sans JP","Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif; color:var(--text);
        background:var(--cream); line-height:1.75; font-size:15px; }
 header { background:var(--deep); color:#fff; padding:14px 24px; position:sticky; top:0; z-index:2; }

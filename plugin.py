@@ -25,6 +25,12 @@ S = "fg_cad_studio/"
 class FgCadStudio(object):
     def __init__(self, iface):
         self.iface = iface
+        # 同梱の Noto Sans JP を QGIS の中だけに登録（プロジェクトを開く前に。画面と地図の文字の基本フォント）
+        try:
+            from .fontreg import register_fonts
+            register_fonts()
+        except Exception:
+            pass
         self.settings = Settings()
         self.load_settings()
         self.actions = []

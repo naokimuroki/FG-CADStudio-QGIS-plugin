@@ -13,12 +13,46 @@ from qgis.PyQt.QtWidgets import QWidget, QGridLayout, QLabel, QComboBox, QDouble
 
 SIZE_MODES = ["文字の高さ（mm）", "フォントサイズ（pt）", "文字列の幅（mm）"]
 PT_MM = 25.4 / 72.0
-FONT = "MS Gothic"
+# 画面に文字を描くフォント。CAD で標準の MS ゴシックは Windows にしか無いため、
+# この OS にあるものから選ぶ（無いフォント名を地図の文字の設定に書くと、プロジェクトを開くたびに
+# 「フォント MS Gothic がこのOSでは利用できません」と出る）。CAD に書き出すフォント名（属性 font）は別
+# 基本は Noto Sans JP（プラグインに同梱。fontreg.register_fonts で QGIS の中だけに登録する）
+DISPLAY_FONTS = ["Noto Sans JP", "Hiragino Sans", "ヒラギノ角ゴシック", "Hiragino Kaku Gothic ProN", "ヒラギノ角ゴ ProN",
+                 "Yu Gothic", "游ゴシック", "Meiryo", "メイリオ", "MS Gothic", "ＭＳ ゴシック", "MS ゴシック",
+                 "Noto Sans CJK JP", "IPAexGothic", "IPAGothic", "TakaoGothic"]
+_display = None
+
+
+def display_font():
+    """この OS にある日本語ゴシック体（無ければアプリの既定のフォント）"""
+    global _display
+    if _display is None:
+        try:
+            from .fontreg import register_fonts
+            register_fonts()
+        except Exception:
+            pass
+        try:
+            from qgis.PyQt.QtGui import QFontDatabase
+            fams = set(QFontDatabase().families())
+        except Exception:
+            fams = set()
+        _display = next((f for f in DISPLAY_FONTS if f in fams), None)
+        if _display is None:
+            try:
+                from qgis.PyQt.QtWidgets import QApplication
+                _display = QApplication.font().family()
+            except Exception:
+                _display = "Sans Serif"
+    return _display
+
+
+FONT = None      # 幅の計算に使うフォント（None → display_font()）
 
 
 def _width_per_height(text, font=FONT, bold=False, italic=False):
     """文字の高さ 1 あたりの、いちばん長い行の幅"""
-    f = QFont(font)
+    f = QFont(font or display_font())
     f.setPointSizeF(100.0)
     f.setBold(bool(bold))
     f.setItalic(bool(italic))
